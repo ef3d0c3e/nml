@@ -733,16 +733,38 @@ impl Parser<'_> {
 		start: usize,
 	) -> Result<(usize, Value), Error> {
 		let end = context.end;
+		// Text closed by `)` keeps its parentheses balanced, as a URL's
+		// `Library_(computing)`: a `)` closes it only outside the ones it opens. If they are
+		// not all closed, it ends at the first delimiter, as if they were not counted.
+		let parenthesis =
+			|d: &Delimiter| matches!(&d.kind, Close::Literal(text) if text.starts_with(')'));
+		let balanced = delimiters.iter().any(parenthesis);
+		let mut depth = 0usize;
+		let mut first = None;
 		let mut pos = start;
 		loop {
-			if delimiters
-				.iter()
-				.any(|d| self.delimiter_at(d, pos, end).is_some())
-			{
-				return Ok((pos, Value::Span));
+			for delimiter in delimiters {
+				if self.delimiter_at(delimiter, pos, end).is_none() {
+					continue;
+				}
+				if depth == 0 {
+					return Ok((pos, Value::Span));
+				}
+				if !parenthesis(delimiter) {
+					return Ok((first.unwrap_or(pos), Value::Span));
+				}
+				first.get_or_insert(pos);
 			}
 			match self.text[pos..end].chars().next() {
-				Some(c) => pos += c.len_utf8(),
+				Some(c) => {
+					if balanced && c == '(' {
+						depth += 1;
+					} else if balanced && c == ')' && depth > 0 {
+						depth -= 1;
+					}
+					pos += c.len_utf8();
+				}
+				None if first.is_some() => return Ok((first.unwrap(), Value::Span)),
 				None => {
 					return Err(Error {
 						diagnostic: Box::new(self.unclosed(context, delimiters, pos, end)),

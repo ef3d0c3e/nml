@@ -28,7 +28,8 @@ pub enum Atom {
 	Word,
 	/// One or more spaces or tabs.
 	Blanks,
-	/// Verbatim text up to the delimiter that follows.
+	/// Verbatim text up to the delimiter that follows. Before a `)`, its parentheses are
+	/// balanced: `(a(b))` holds `a(b)`.
 	Text,
 	/// Verbatim text up to the end of the line, without the line break.
 	RestOfLine,
