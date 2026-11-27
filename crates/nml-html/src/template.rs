@@ -624,6 +624,7 @@ impl<'a> Output<'a> {
 				self.raw("\n");
 			}
 			ElementKind::Text(text) => self.text(text),
+			ElementKind::LineBreak => self.raw("<br>"),
 			ElementKind::Style(style) => {
 				let tag = match style {
 					Style::Bold => "strong",

@@ -91,6 +91,30 @@ pub(crate) fn add(language: &mut Language) -> Result<(), RuleError> {
 		}
 		lower.builder.close();
 	})?;
+
+	// As in Markdown and LaTeX, `\` ends a line without ending the paragraph. Before any
+	// other character, `\` escapes it.
+	let line_break = Rule::new(
+		"line_break",
+		vec![
+			Atom::capture("marker", Atom::literal("\\")).with_class("operator"),
+			Atom::LineEnd,
+		],
+	)
+	// Before anything else, `\` is text.
+	.guarded(2)
+	.with_doc(
+		"**Line break**: a `\\` at the end of a line breaks it there, in the same \
+		paragraph.",
+	);
+	language.add(line_break, |lower, m| {
+		// At the end of the paragraph, there is no line to break: it is a backslash.
+		let kind = match m.token.content().len() > 1 {
+			true => ElementKind::LineBreak,
+			false => ElementKind::Text("\\".into()),
+		};
+		lower.builder.leaf(kind, m.token.clone());
+	})?;
 	Ok(())
 }
 
@@ -192,5 +216,20 @@ mod tests {
 
 		let compiled = crate::tests::compile_text("[a] b");
 		assert_diagnostics!(compiled.diagnostics, [1001]);
+	}
+
+	#[test]
+	fn line_breaks() {
+		check(
+			"a\\\nb *c\\\nd*\n",
+			r#"document[paragraph["a" line_break[] "b " Italic["c" line_break[] "d"]]]"#,
+		);
+		// An escaped backslash, or one before other text, is no break.
+		check("a\\\\\nb \\ c", r#"document[paragraph["a\\\nb \\ c"]]"#);
+		// At the end of the paragraph, there is no line to break.
+		check(
+			"a\\\n\nb",
+			r#"document[paragraph["a" "\\"] paragraph["b"]]"#,
+		);
 	}
 }

@@ -131,6 +131,7 @@ const KINDS: &[(&str, &str)] = &[
 	("tex", "source, env"),
 	("graph", "source, layout, width"),
 	("typst", "source, block"),
+	("line_break", ""),
 	("progress", "percent"),
 	("task_state", "keyword, done"),
 	("timestamp", "date, time, kind"),
@@ -164,6 +165,7 @@ const KINDS: &[(&str, &str)] = &[
 /// | `typst` | `source`, `block` |
 /// | `task_state` | `keyword` (`TODO`, …), `done`: a heading's state, before its title |
 /// | `timestamp` | `date` (`YYYY-MM-DD`), `time` (`HH:MM`), `kind` (`date`, `deadline`, `scheduled`) |
+/// | `line_break` | a line break inside a paragraph |
 /// | `progress` | `percent`: how many tasks of its list item or heading are done, `[2/5]`, or as a percentage, `[40%]` |
 ///
 /// Every kind takes `id` and `classes`. References, figures, numbered tables, listings and
@@ -442,6 +444,7 @@ pub(crate) fn build_with(kind: &str, spec: &Table, body: bool) -> mlua::Result<E
 				time,
 			})
 		}
+		"line_break" => Content::Element(ElementKind::LineBreak),
 		"progress" => Content::Element(ElementKind::Progress {
 			percent: spec.get::<Option<bool>>("percent")?.unwrap_or(false),
 		}),

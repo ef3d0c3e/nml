@@ -125,4 +125,14 @@ In Lua, a `link` has a `url`; its children are its text.
 
 ## Line breaks and rules
 
-There is no syntax for a line break inside a paragraph, nor for a horizontal rule. [[blocks#raw|Raw HTML]] gives both: ``:raw`<br>` ``, and a `:raw` block with `<hr>`.
+A `\` at the end of a line breaks the line there, without ending the paragraph, as `\\` does in LaTeX:
+
+:example
+```
+Roses are red,\
+violets are blue.
+```
+
+Elsewhere, `\` escapes the character after it, so `\\` at the end of a line is a backslash. At the end of a paragraph, there is no line to break, and the `\` stays.
+
+There is no syntax for a horizontal rule: a [[blocks#raw|raw]] block with `<hr>` gives one.

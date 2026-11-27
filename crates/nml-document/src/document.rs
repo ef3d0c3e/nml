@@ -291,6 +291,7 @@ fn collect_text(elements: &[Element], ids: &[ElementId], out: &mut String) {
 		let element = &elements[id.0 as usize];
 		match &element.kind {
 			ElementKind::Text(text) => out.push_str(text),
+			ElementKind::LineBreak => out.push(' '),
 			_ => collect_text(elements, &element.children, out),
 		}
 	}

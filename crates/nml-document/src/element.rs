@@ -28,6 +28,8 @@ pub enum ElementKind {
 	Paragraph,
 	/// Text, with escapes already resolved.
 	Text(String),
+	/// A line break inside a paragraph, written `\` at the end of a line.
+	LineBreak,
 	/// Styled inline content.
 	Style(Style),
 	/// A heading; its children are the title.
@@ -231,6 +233,7 @@ impl ElementKind {
 		"document",
 		"paragraph",
 		"text",
+		"line_break",
 		"style",
 		"heading",
 		"slot",
@@ -286,6 +289,7 @@ impl ElementKind {
 			ElementKind::Document => "document",
 			ElementKind::Paragraph => "paragraph",
 			ElementKind::Text(_) => "text",
+			ElementKind::LineBreak => "line_break",
 			ElementKind::Style(_) => "style",
 			ElementKind::Heading { .. } => "heading",
 			ElementKind::Slot(_) => "slot",
@@ -615,7 +619,8 @@ mod tests {
 
 	#[test]
 	fn names() {
-		assert_eq!(ElementKind::NAMES.len(), 31);
+		assert_eq!(ElementKind::NAMES.len(), 32);
+		assert!(ElementKind::NAMES.contains(&ElementKind::LineBreak.name()));
 		assert!(ElementKind::NAMES.contains(&ElementKind::Progress { percent: false }.name()));
 		assert!(ElementKind::NAMES.contains(&ElementKind::Caption.name()));
 	}
