@@ -102,7 +102,11 @@ impl std::error::Error for RenderError {}
 
 /// The version of what [`Renderers::latex`] makes of `dvisvgm`'s output, in the cache key:
 /// renders cached by an nml that made something else are made again.
-const LATEX_OUTPUT: u32 = 2;
+const LATEX_OUTPUT: u32 = 3;
+
+/// Loaded before every environment's preamble: math as most expect it, with `pmatrix`,
+/// `align*` and `\mathbb`.
+const AMS: &str = "\\usepackage{amsmath}\n\\usepackage{amssymb}";
 
 /// The size of LaTeX's text when no environment sets it, in points: the `standalone` class's.
 const LATEX_FONT_SIZE: f64 = 10.0;
@@ -191,7 +195,7 @@ impl Renderers {
 			false => String::new(),
 		};
 		format!(
-			"\\documentclass[preview{size}]{{standalone}}\n{}\n\\begin{{document}}\n{prepend}{body}\n\\end{{document}}\n",
+			"\\documentclass[preview{size}]{{standalone}}\n{AMS}\n{}\n\\begin{{document}}\n{prepend}{body}\n\\end{{document}}\n",
 			env.preamble
 		)
 	}
@@ -643,6 +647,12 @@ processing page 1
 	}
 
 	#[test]
+	fn amsmath_is_loaded() {
+		let document = Renderers::tex_document(&TexEnvironment::default(), "x", false);
+		assert!(document.contains("\\usepackage{amsmath}"), "{document}");
+	}
+
+	#[test]
 	fn block_prepend_and_program() {
 		let env = TexEnvironment {
 			preamble: "\\usepackage{tikz}".into(),
@@ -653,7 +663,7 @@ processing page 1
 		// Only blocks get `block_prepend`.
 		assert_eq!(
 			Renderers::tex_document(&env, "x", true),
-			"\\documentclass[preview,11pt]{standalone}\n\\usepackage{tikz}\n\
+			"\\documentclass[preview,11pt]{standalone}\n\\usepackage{amsmath}\n\\usepackage{amssymb}\n\\usepackage{tikz}\n\
 			\\begin{document}\n\\centering\nx\n\\end{document}\n"
 		);
 		assert!(!Renderers::tex_document(&env, "x", false).contains("centering"));

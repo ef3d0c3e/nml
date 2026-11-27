@@ -52,7 +52,7 @@ The `[render]` section names the programs that draw [[math-diagrams#|math and di
 
 | Key | |
 |:----|:-|
-| `preamble` | What comes before `\begin{document}`: packages, macros. |
+| `preamble` | What comes before `\begin{document}`: packages, macros. `amsmath` and `amssymb` are always loaded. |
 | `font_size` | The font size, in points. Default: 10. |
 | `block_prepend` | What comes before the source of `:tex` blocks, but not math. |
 | `latex` | The LaTeX program of this environment, such as `"lualatex"`. |
