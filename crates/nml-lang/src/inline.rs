@@ -176,6 +176,14 @@ mod tests {
 		);
 		let link = |url: &str| ElementKind::Link { url: url.into() };
 		assert_eq!(kinds("[a]( https://x.y/z )"), [link("https://x.y/z")]);
+		// A URL's parentheses are balanced; unbalanced, the first `)` closes the link.
+		assert_eq!(
+			kinds("[library](https://w.org/Library_(computing)) x)"),
+			[link("https://w.org/Library_(computing)")]
+		);
+		assert_eq!(kinds("[a](b_(c)_(d))"), [link("b_(c)_(d)")]);
+		check("[a](b(c) d", r#"document[paragraph[link["a"] " d"]]"#);
+		assert_eq!(kinds("[a](b(c) d"), [link("b(c")]);
 		// A reference opens with `[[`, not a link.
 		check(
 			"[[x|y]] \\[z]",

@@ -111,7 +111,7 @@ In Lua, it is a `code` element: `code` is the code, and `language`, if any, high
 and a bare one: [](https://example.org).
 ```
 
-A link without text shows its URL. Links are for URLs; to point to a heading, a figure or another page of the workspace, use a [[references#|reference]], which follows its target when it moves.
+A link without text shows its URL. Parentheses in a URL are kept when they pair up, as in `[library](https://en.wikipedia.org/wiki/Library_(computing))`. Links are for URLs; to point to a heading, a figure or another page of the workspace, use a [[references#|reference]], which follows its target when it moves.
 
 In Lua, a `link` has a `url`; its children are its text.
 
