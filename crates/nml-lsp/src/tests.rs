@@ -981,7 +981,7 @@ fn conceal_and_style() {
 	let url = Url::parse("file:///tmp/nml-lsp-none/a.nml").unwrap();
 	client.open(
 		&url,
-		"# Title\na **b *c*** [[x|y]] `z`\n\n:lua`1` and\n:lua\n```\nx = 1\n```\n",
+		"# Title\na **b *c*** [[x|y]] `z`\n\n:lua`1` and\n:lua\n```\nx = 1\n```\n\n![*a*](b.png)\n",
 	);
 	client.diagnostics();
 	let params = serde_json::json!({ "textDocument": { "uri": url.as_str() } });
@@ -1005,7 +1005,10 @@ fn conceal_and_style() {
 			(22, 23),
 			// After the Lua block's opening fence, as a code block's (the fences stay); the
 			// role keeps its own.
-			(3, 3)
+			(3, 3),
+			// A medium keeps its markers; its text does not.
+			(2, 3),
+			(4, 5)
 		]
 	);
 	assert_eq!(
