@@ -150,6 +150,8 @@ impl Markers<'_> {
 						}
 						// A role keeps its fences: `:typst$a$` would read as Typst.
 						Some("lua-role" | "typst_role") => true,
+						// A medium shows as written: its alternative text and its path.
+						Some("media") => true,
 						_ => false,
 					};
 					for capture in &m.captures {
