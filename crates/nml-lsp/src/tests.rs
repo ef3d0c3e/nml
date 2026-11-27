@@ -2998,3 +2998,187 @@ fn run_sessions_on_request() {
 	assert_eq!(second["status"], "completed");
 	assert_eq!(second["stdout"], "x is 5\n");
 }
+
+impl Client {
+	/// The next notification of the server with this method, among what it sent.
+	fn notification(&self, method: &str) -> serde_json::Value {
+		loop {
+			let message = self.pending.borrow_mut().pop_front();
+			let message = message.unwrap_or_else(|| self.receive());
+			if let Message::Notification(notification) = message
+				&& notification.method == method
+			{
+				return notification.params;
+			}
+		}
+	}
+}
+
+#[test]
+fn images_are_drawn_into_pngs() {
+	if which("dot").is_none() {
+		assert!(
+			std::env::var_os("NML_REQUIRE_RENDERERS").is_none(),
+			"no dot, but NML_REQUIRE_RENDERERS is set"
+		);
+		eprintln!("skipped: no dot");
+		return;
+	}
+	let workspace = Workspace::new(
+		"images",
+		&[
+			("nml.toml", ""),
+			(
+				"page.nml",
+				"![A pixel](pixel.png)\n\n![A photo](photo.jpg)\n\n:graph\n```\ndigraph { a -> b }\n```\n\n![Elsewhere](https://example.org/a.png)\n",
+			),
+		],
+	);
+	let pixel = image::RgbaImage::from_pixel(3, 2, image::Rgba([255, 0, 0, 255]));
+	pixel.save(workspace.0.join("pixel.png")).unwrap();
+	let photo = image::RgbImage::from_pixel(5, 4, image::Rgb([0, 0, 255]));
+	photo.save(workspace.0.join("photo.jpg")).unwrap();
+
+	let client = Client::start(Some(&workspace.0));
+	let url = workspace.url("page.nml");
+	client.open(
+		&url,
+		&fs::read_to_string(workspace.0.join("page.nml")).unwrap(),
+	);
+	client.diagnostics();
+	let params = serde_json::json!({
+		"textDocument": { "uri": url.as_str() },
+		"color": "#d0d0d0",
+		"em": 20,
+	});
+
+	// The PNG is shown as it is; the others are drawn, and the client told when they are.
+	let images = client.request(images::IMAGES, params.clone());
+	let images = images.as_array().unwrap();
+	assert_eq!(images.len(), 3, "{images:?}");
+	assert_eq!(images[0]["kind"], "image");
+	assert_eq!(images[0]["status"], "ready");
+	assert_eq!(images[0]["range"]["start"]["line"], 0);
+	assert_eq!(
+		images[0]["path"],
+		workspace.0.join("pixel.png").to_str().unwrap()
+	);
+	assert_eq!(
+		(images[0]["width"].clone(), images[0]["height"].clone()),
+		(3.into(), 2.into())
+	);
+	assert_eq!(images[1]["status"], "pending");
+	assert_eq!(images[2]["kind"], "graph");
+	assert_eq!(images[2]["block"], true);
+	assert_eq!(images[2]["status"], "pending");
+
+	let mut images = Vec::new();
+	for _ in 0..10 {
+		let changed = client.notification(images::IMAGES_CHANGED);
+		assert_eq!(changed["uri"], url.as_str());
+		images = client
+			.request(images::IMAGES, params.clone())
+			.as_array()
+			.unwrap()
+			.clone();
+		if images.iter().all(|image| image["status"] == "ready") {
+			break;
+		}
+	}
+	assert_eq!(
+		(images[1]["width"].clone(), images[1]["height"].clone()),
+		(5.into(), 4.into())
+	);
+	for image in &images[1..] {
+		let path = Path::new(image["path"].as_str().unwrap());
+		assert!(
+			path.starts_with(workspace.0.join(".nml/images")),
+			"{path:?}"
+		);
+		let (width, height) = ::image::image_dimensions(path).unwrap();
+		assert_eq!(
+			(image["width"].clone(), image["height"].clone()),
+			(width.into(), height.into())
+		);
+	}
+}
+
+/// A program on the `PATH`.
+fn which(program: &str) -> Option<PathBuf> {
+	let path = std::env::var_os("PATH")?;
+	std::env::split_paths(&path)
+		.map(|dir| dir.join(program))
+		.find(|path| path.is_file())
+}
+
+#[test]
+fn renders_are_drawn_at_the_text_size() {
+	for program in ["latex", "dvisvgm", "typst", "dot"] {
+		if which(program).is_none() {
+			assert!(
+				std::env::var_os("NML_REQUIRE_RENDERERS").is_none(),
+				"no {program}, but NML_REQUIRE_RENDERERS is set"
+			);
+			eprintln!("skipped: no {program}");
+			return;
+		}
+	}
+	let text = "Inline $x^2$.\n\n$$\\int_0^1 f(x)\\,dx$$\n\n:tex\n```\n\\LaTeX\n```\n\n:typst\n```\n$ sum_(i=1)^n i $\n```\n\n:graph\n```\ndigraph { a -> b }\n```\n";
+	let workspace = Workspace::new("renders", &[("nml.toml", ""), ("page.nml", text)]);
+	let client = Client::start(Some(&workspace.0));
+	let url = workspace.url("page.nml");
+	client.open(&url, text);
+	client.diagnostics();
+	let params = serde_json::json!({
+		"textDocument": { "uri": url.as_str() },
+		"color": "#ffffff",
+		"em": 20,
+	});
+	let mut images = client
+		.request(images::IMAGES, params.clone())
+		.as_array()
+		.unwrap()
+		.clone();
+	while images.iter().any(|image| image["status"] == "pending") {
+		client.notification(images::IMAGES_CHANGED);
+		images = client
+			.request(images::IMAGES, params.clone())
+			.as_array()
+			.unwrap()
+			.clone();
+	}
+	let kinds: Vec<_> = images
+		.iter()
+		.map(|image| {
+			(
+				image["kind"].as_str().unwrap(),
+				image["block"].as_bool().unwrap(),
+			)
+		})
+		.collect();
+	assert_eq!(
+		kinds,
+		[
+			("math", false),
+			("math", true),
+			("tex", true),
+			("typst", true),
+			("graph", true)
+		],
+		"{images:?}"
+	);
+	for image in &images {
+		assert_eq!(image["status"], "ready", "{image:?}");
+		if let Some(out) = std::env::var_os("NML_IMAGES_OUT") {
+			let name = format!(
+				"{}-{}.png",
+				image["kind"].as_str().unwrap(),
+				image["range"]["start"]["line"]
+			);
+			fs::copy(image["path"].as_str().unwrap(), Path::new(&out).join(name)).unwrap();
+		}
+	}
+	// Inline math is about as tall as the text: an em of 20 pixels.
+	let height = images[0]["height"].as_u64().unwrap();
+	assert!((10..=30).contains(&height), "{height}");
+}

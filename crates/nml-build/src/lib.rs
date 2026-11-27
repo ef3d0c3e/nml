@@ -1460,7 +1460,7 @@ fn page_options(
 }
 
 /// What renders an element (math, a graph, …), and the key of its output in the cache.
-fn render_job(
+pub fn render_job(
 	renderers: &nml_render::Renderers,
 	kind: &RenderKind,
 	source: &str,
@@ -1492,7 +1492,7 @@ fn render_job(
 
 /// Renders a job into the cache. Ids in an SVG are scoped by its key, so that several can
 /// share a page. Returns the SVG as pages show it.
-fn render_into_cache(
+pub fn render_into_cache(
 	index: &Index,
 	renderers: &nml_render::Renderers,
 	key: &str,

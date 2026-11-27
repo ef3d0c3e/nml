@@ -9,6 +9,7 @@ mod find;
 mod folding;
 mod footnotes;
 mod formatting;
+mod images;
 mod lua;
 mod luals;
 mod navigate;
@@ -265,6 +266,12 @@ struct Server {
 	/// Where worker threads tell that a run ended.
 	run_sender: crossbeam_channel::Sender<runs::RunDone>,
 	run_receiver: crossbeam_channel::Receiver<runs::RunDone>,
+	/// The PNGs being drawn for `textDocument/images`, and those that could not be.
+	drawing: std::collections::HashSet<PathBuf>,
+	image_errors: HashMap<PathBuf, String>,
+	/// Where worker threads tell that a PNG was drawn.
+	image_sender: crossbeam_channel::Sender<images::ImageDone>,
+	image_receiver: crossbeam_channel::Receiver<images::ImageDone>,
 	/// Whether the client can be asked to refresh its code lenses.
 	code_lens_refresh: bool,
 	/// Whether the client can be asked to open a document.
@@ -295,6 +302,8 @@ struct Analysis {
 	context: Option<IncludeContext>,
 	/// Its `:run` blocks.
 	runs: Vec<nml_lang::RunBlock>,
+	/// The files its page shows, such as images.
+	assets: Vec<nml_document::Asset>,
 }
 
 /// An includer an included file is analysed in.
@@ -316,6 +325,7 @@ impl Server {
 			Config::parse(Arc::new(Source::new(url, content, 0))).ok()
 		});
 		let (run_sender, run_receiver) = crossbeam_channel::unbounded();
+		let (image_sender, image_receiver) = crossbeam_channel::unbounded();
 		let mut server = Self {
 			connection,
 			root,
@@ -338,6 +348,10 @@ impl Server {
 			running: HashMap::new(),
 			run_sender,
 			run_receiver,
+			drawing: std::collections::HashSet::new(),
+			image_errors: HashMap::new(),
+			image_sender,
+			image_receiver,
 			code_lens_refresh: false,
 			show_document: false,
 			requests: 0,
@@ -409,6 +423,12 @@ impl Server {
 				recv(self.run_receiver.clone()) -> done => {
 					if let Ok(done) = done {
 						self.run_done(done)?;
+					}
+					continue;
+				}
+				recv(self.image_receiver.clone()) -> done => {
+					if let Ok(done) = done {
+						self.image_done(done)?;
 					}
 					continue;
 				}
@@ -498,6 +518,10 @@ impl Server {
 			display::CONCEAL => {
 				let params = serde_json::from_value(request.params)?;
 				Ok(serde_json::to_value(self.conceal(params)?)?)
+			}
+			images::IMAGES => {
+				let params = serde_json::from_value(request.params)?;
+				Ok(serde_json::to_value(self.images(params)?)?)
 			}
 			display::STYLE => {
 				let params = serde_json::from_value(request.params)?;
@@ -832,6 +856,7 @@ impl Server {
 				variables: compiled.variables.clone(),
 				context: include_context,
 				runs: compiled.runs.clone(),
+				assets: compiled.unit.assets.clone(),
 			},
 		);
 

@@ -21,6 +21,7 @@
  * **Formatting** aligns [[tables#|tables]], and only them.
  * **Tasks**: the [[tasks#agenda|agenda]] of the workspace, toggling a task, and the progress of `[/]` as you type. Hovering a [[references#footnotes|footnote]] shows its note.
  * **Code lenses** on [[runners#editor|`:run` blocks]]: whether each completed, failed or has not run, and the commands that run them.
+ * **Images**: math, LaTeX, Graphviz and Typst rendered, and the page's images, as PNG files an editor can draw in the text.
  * The **live preview** of the page in the browser.
 
 ## Neovim
@@ -34,7 +35,9 @@ The [nml-nvim](https://github.com/ef3d0c3e/nml-nvim) plugin registers the server
 }
 ```
 
-It adds `:NmlAgenda`, `:NmlSymbols`, `:NmlPromote`, `:NmlDemote`, `:NmlMoveUp`, `:NmlMoveDown`, `:NmlAlignTable`, `:NmlRun`, `:NmlRunOutput` and `:NmlTangle`, and folds with the server's ranges. Concealing needs `conceallevel` set to 2; the line under the cursor is always shown as written. The plugin's README lists its options.
+In a terminal with the kitty graphics protocol (kitty, Ghostty, WezTerm), and Neovim 0.13, it draws images under the element that shows them: math, LaTeX, Graphviz, Typst and the page's images, with inline math under the cursor's line. `:NmlImages` turns them off and on.
+
+It adds `:NmlAgenda`, `:NmlImages`, `:NmlSymbols`, `:NmlPromote`, `:NmlDemote`, `:NmlMoveUp`, `:NmlMoveDown`, `:NmlAlignTable`, `:NmlRun`, `:NmlRunOutput` and `:NmlTangle`, and folds with the server's ranges. Concealing needs `conceallevel` set to 2; the line under the cursor is always shown as written. The plugin's README lists its options.
 
 Without the plugin, the server needs only the filetype and a configuration:
 
@@ -50,7 +53,9 @@ vim.lsp.enable("nml")
 
 ## Other editors
 
-Start `nml lsp` for `.nml` files, on standard input and output, with the directory of `nml.toml` as the root. The extensions nml-nvim uses are requests any client can send: `textDocument/conceal`, `textDocument/style` and `textDocument/codeRange`.
+Start `nml lsp` for `.nml` files, on standard input and output, with the directory of `nml.toml` as the root. The extensions nml-nvim uses are requests any client can send: `textDocument/conceal`, `textDocument/style`, `textDocument/codeRange` and `textDocument/images`.
+
+`textDocument/images` takes the document, the text's `color` (`#rrggbb`) and the size of an `em` in pixels, and answers the images of the document: each with its `range`, its `kind` (`math`, `tex`, `graph`, `typst` or `image`), whether it is a `block`, and a `status`. A `ready` image has the `path` of a PNG file and its `width` and `height` in pixels; an `error` has a `message`; a `pending` one is being rendered, and the server sends `nml/imagesChanged` (`{ uri }`) when it is done. The PNGs are kept in `.nml/images`.
 
 ## Live preview
 
