@@ -152,6 +152,7 @@ impl Markers<'_> {
 						Some("lua-role" | "typst_role") => true,
 						// A medium shows as written: its alternative text and its path.
 						Some("media") => true,
+						Some("link") => self.link(m),
 						_ => false,
 					};
 					for capture in &m.captures {
@@ -245,6 +246,27 @@ impl Markers<'_> {
 			if source.content()[start..].starts_with('>') {
 				self.token(&gt(start), "block", params.clone());
 			}
+		}
+		true
+	}
+
+	/// A link shows its text: `[` and `](url)` are hidden. Without a text, it shows its URL.
+	fn link(&mut self, m: &RuleMatch) -> bool {
+		let (Some(open), Some(middle), Some(close)) =
+			(m.capture("open"), m.capture("middle"), m.capture("close"))
+		else {
+			return false;
+		};
+		let empty = m
+			.capture("text")
+			.is_none_or(|text| text.token.start() == text.token.end());
+		let source = open.token.source().clone();
+		if empty {
+			self.text(&Token::new(source, open.token.start()..middle.token.end()));
+			self.text(&close.token);
+		} else {
+			self.text(&open.token);
+			self.text(&Token::new(source, middle.token.start()..close.token.end()));
 		}
 		true
 	}

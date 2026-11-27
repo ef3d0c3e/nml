@@ -981,7 +981,7 @@ fn conceal_and_style() {
 	let url = Url::parse("file:///tmp/nml-lsp-none/a.nml").unwrap();
 	client.open(
 		&url,
-		"# Title\na **b *c*** [[x|y]] `z`\n\n:lua`1` and\n:lua\n```\nx = 1\n```\n\n![*a*](b.png)\n",
+		"# Title\na **b *c*** [[x|y]] `z`\n\n:lua`1` and\n:lua\n```\nx = 1\n```\n\n![*a*](b.png)\n[c](d) [](e)\n",
 	);
 	client.diagnostics();
 	let params = serde_json::json!({ "textDocument": { "uri": url.as_str() } });
@@ -1008,7 +1008,12 @@ fn conceal_and_style() {
 			(3, 3),
 			// A medium keeps its markers; its text does not.
 			(2, 3),
-			(4, 5)
+			(4, 5),
+			// A link shows its text, or its URL without one.
+			(0, 1),
+			(2, 6),
+			(7, 10),
+			(11, 12)
 		]
 	);
 	assert_eq!(
@@ -1032,7 +1037,9 @@ fn conceal_and_style() {
 			(1, 2, "@markup.strong".into()),
 			(1, 6, "@markup.italic".into()),
 			(1, 12, "@markup.link".into()),
-			(1, 20, "@markup.raw".into())
+			(1, 20, "@markup.raw".into()),
+			(10, 0, "@markup.link".into()),
+			(10, 7, "@markup.link".into())
 		]
 	);
 }
