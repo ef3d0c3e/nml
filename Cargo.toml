@@ -12,6 +12,7 @@ members = [
 	"crates/nml-render",
 	"crates/nml-spell",
 	"crates/nml-html",
+	"crates/nml-term",
 	"crates/nml-workspace",
 	"crates/nml-build",
 	"crates/nml-preview",
@@ -63,6 +64,7 @@ nml-lua = { path = "crates/nml-lua" }
 nml-render = { path = "crates/nml-render" }
 nml-spell = { path = "crates/nml-spell" }
 nml-html = { path = "crates/nml-html" }
+nml-term = { path = "crates/nml-term" }
 nml-workspace = { path = "crates/nml-workspace" }
 nml-build = { path = "crates/nml-build" }
 nml-preview = { path = "crates/nml-preview" }

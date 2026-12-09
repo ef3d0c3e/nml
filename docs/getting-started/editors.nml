@@ -22,7 +22,7 @@
  * **Tasks**: the [[tasks#agenda|agenda]] of the workspace, toggling a task, and the progress of `[/]` as you type. Hovering a [[references#footnotes|footnote]] shows its note.
  * **Code lenses** on [[runners#editor|`:run` blocks]]: whether each completed, failed or has not run, and the commands that run them.
  * **Images**: math, LaTeX, Graphviz and Typst rendered, and the page's images, as PNG files an editor can draw in the text.
- * The **live preview** of the page in the browser.
+ * The **live preview** of the page in the browser, or in the editor, laid out as text.
 
 ## Neovim
 
@@ -36,6 +36,8 @@ The [nml-nvim](https://github.com/ef3d0c3e/nml-nvim) plugin registers the server
 ```
 
 In a terminal with the kitty graphics protocol (kitty, Ghostty, WezTerm), and Neovim 0.13, it draws images under the element that shows them: math, LaTeX, Graphviz, Typst and the page's images, with inline math under the cursor's line. `:NmlImages` turns them off and on.
+
+`:NmlPreview` shows the page beside the buffer, laid out as text: headings, lists, tables, quotes and callouts are drawn, code is highlighted, and with images, math, renders and the page's images are drawn too. It follows the buffer as you type, and the cursor; `:NmlPreview browser` opens the page in the browser instead.
 
 It adds `:NmlAgenda`, `:NmlImages`, `:NmlSymbols`, `:NmlPromote`, `:NmlDemote`, `:NmlMoveUp`, `:NmlMoveDown`, `:NmlAlignTable`, `:NmlRun`, `:NmlRunOutput` and `:NmlTangle`, and folds with the server's ranges. Concealing needs `conceallevel` set to 2; the line under the cursor is always shown as written. The plugin's README lists its options.
 
@@ -62,3 +64,13 @@ Start `nml lsp` for `.nml` files, on standard input and output, with the directo
 The `nml.preview` command starts the preview of a page, and returns its URL; nml-nvim runs it with `:NmlPreview`. The browser shows the page as it is in the editor: every change, saved or not, is shown once typing pauses, and the other pages follow when files are saved. With the `nml/cursor` notification, which nml-nvim sends, the page scrolls to the block under the cursor.
 
 The preview serves on `127.0.0.1` only. Without an editor, `nml serve` gives the same preview of saved files.
+
+An editor can show the page itself with the `nml/preview` request. It takes the document, the `width` of the lines in columns, and for images, whether the editor draws them (`images`), the size of a `cell` in pixels (`{ width, height }`), the most rows an image takes (`maxHeight`), and the `color` and `em` of `textDocument/images`. It answers the page laid out as the browser preview links it:
+
+ * `title`, and the `lines` of text;
+ * `highlights`, each `[line, start, end, group]`, where `group` names what the text is: `Heading1`, `Bold`, `Link`, `Code`, `Quote`, `CalloutNote`, `TableBorder`, …;
+ * `images`, each with its first `line`, its display column `col`, its `width` and `height` in cells and the `path` of its PNG, drawn over the blank lines kept for it;
+ * `blocks`, each `[line, source line]`: where the blocks that start on a line of the source are shown, to follow the cursor;
+ * `links`, each `[line, start, end, target]`, and `code`, each block's `language`, first `line` and the `columns` its lines start at, for the editor to highlight.
+
+Lines and columns count from 0, and columns are bytes, but images'. The page's sidebars are left out. Images not drawn yet show their text, and `nml/imagesChanged` tells when to ask again.

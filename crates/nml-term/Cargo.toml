@@ -1,0 +1,20 @@
+[package]
+name = "nml-term"
+description = "The terminal backend: lays documents out as styled text, for a preview in an editor."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+
+[dependencies]
+nml-document.workspace = true
+nml-html.workspace = true
+unicode-width.workspace = true
+
+[dev-dependencies]
+nml-lang.workspace = true
+nml-source.workspace = true
+
+[lints]
+workspace = true

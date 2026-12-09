@@ -3025,6 +3025,75 @@ impl Client {
 }
 
 #[test]
+fn preview_lays_pages_out() {
+	let workspace = Workspace::new(
+		"screen",
+		&[
+			("nml.toml", ""),
+			("a.nml", "# A\nSee [[b#]].\n\n![A pixel](pixel.png)\n"),
+			("b.nml", "# B\n"),
+		],
+	);
+	let pixel = image::RgbaImage::from_pixel(30, 20, image::Rgba([255, 0, 0, 255]));
+	pixel.save(workspace.0.join("pixel.png")).unwrap();
+	let client = Client::start(Some(&workspace.0));
+	let url = workspace.url("a.nml");
+	client.open(&url, "# Title\nSee [[b#]].\n\n![A pixel](pixel.png)\n");
+	client.diagnostics();
+	let screen = client.request(
+		screen::PREVIEW,
+		serde_json::json!({
+			"textDocument": { "uri": url.as_str() },
+			"width": 40,
+			"cell": { "width": 10, "height": 10 },
+		}),
+	);
+	assert_eq!(screen["title"], "Title");
+	let lines: Vec<&str> = (screen["lines"].as_array().unwrap().iter())
+		.map(|line| line.as_str().unwrap())
+		.collect();
+	assert_eq!(lines, ["1. Title", "━━━━━━━━", "", "See B.", "", "", ""]);
+	assert!(
+		(screen["highlights"].as_array().unwrap().iter())
+			.any(|h| h == &serde_json::json!([3, 4, 5, "Link"])),
+		"{screen}"
+	);
+	assert_eq!(screen["links"], serde_json::json!([[3, 4, 5, "b.html"]]));
+	let image = &screen["images"][0];
+	assert_eq!(
+		(&image["line"], &image["width"], &image["height"]),
+		(&5.into(), &3.into(), &2.into())
+	);
+	assert_eq!(
+		image["path"],
+		workspace.0.join("pixel.png").to_str().unwrap()
+	);
+	// Without images, their text; taller than the most rows, scaled down.
+	let screen_with = |extra: serde_json::Value| {
+		let mut params = serde_json::json!({
+			"textDocument": { "uri": url.as_str() },
+			"width": 40,
+			"cell": { "width": 10, "height": 10 },
+		});
+		params
+			.as_object_mut()
+			.unwrap()
+			.extend(extra.as_object().unwrap().clone());
+		client.request(screen::PREVIEW, params)
+	};
+	let text = screen_with(serde_json::json!({ "images": false }));
+	assert_eq!(text["lines"][5], "[image: A pixel]");
+	assert_eq!(text["images"], serde_json::json!([]));
+	let small = screen_with(serde_json::json!({ "maxHeight": 1 }));
+	let image = &small["images"][0];
+	assert_eq!((&image["width"], &image["height"]), (&2.into(), &1.into()));
+	// The heading's block is on the first line of the source, the paragraph's on the second.
+	let blocks = screen["blocks"].as_array().unwrap();
+	assert!(blocks.contains(&serde_json::json!([0, 0])), "{blocks:?}");
+	assert!(blocks.contains(&serde_json::json!([3, 1])), "{blocks:?}");
+}
+
+#[test]
 fn images_are_drawn_into_pngs() {
 	if which("dot").is_none() {
 		assert!(

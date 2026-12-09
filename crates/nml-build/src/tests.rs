@@ -1851,6 +1851,38 @@ fn preview_pages_are_live() {
 }
 
 #[test]
+fn preview_pages_as_documents() {
+	let workspace = Workspace::new(
+		"preview-linked",
+		&[
+			("nml.toml", ""),
+			("a.nml", "# A\nSee [[b#]] and [[#nope]].\n"),
+			("b.nml", "# B\n"),
+		],
+	);
+	workspace.build();
+	let mut preview = Preview::open(&workspace.0).unwrap();
+	preview.set_overlay(HashMap::from([(
+		"a.nml".to_string(),
+		"# Title\nSee [[b#]] and [[#nope]].\n".to_string(),
+	)]));
+	let page = preview.linked("a.nml").unwrap().unwrap();
+	assert_eq!(page.title, "Title");
+	let document = &page.document;
+	let mut values = Vec::new();
+	for (_, element) in document.descendants(document.root()) {
+		if let ElementKind::Slot(id) | ElementKind::Reference { href: id } = element.kind {
+			values.push(match &page.slots[&id] {
+				Resolved::Value(value) => value.clone(),
+				Resolved::Missing(_) => "??".into(),
+			});
+		}
+	}
+	assert_eq!(values, ["b.html", "B", "??", "??"]);
+	assert!(preview.linked("nope.nml").unwrap().is_none());
+}
+
+#[test]
 fn preview_shows_unsaved_assets() {
 	let workspace = Workspace::new(
 		"preview-assets",

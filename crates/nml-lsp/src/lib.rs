@@ -15,6 +15,7 @@ mod luals;
 mod navigate;
 mod proxy;
 mod runs;
+mod screen;
 mod semantic;
 mod spell;
 mod structure;
@@ -263,6 +264,8 @@ struct Server {
 	snippets: bool,
 	/// The live preview, once a client asks for it.
 	preview: Option<nml_preview::PreviewServer>,
+	/// The workspace as `nml/preview` shows it, once a client asks for it.
+	screen_preview: Option<nml_build::Preview>,
 	/// The `:run` blocks running, by key, and since when.
 	running: HashMap<String, std::time::Instant>,
 	/// Where worker threads tell that a run ended.
@@ -352,6 +355,7 @@ impl Server {
 			lua_diagnostics: HashMap::new(),
 			snippets: false,
 			preview: None,
+			screen_preview: None,
 			running: HashMap::new(),
 			run_sender,
 			run_receiver,
@@ -547,6 +551,10 @@ impl Server {
 				let params = serde_json::from_value(request.params)?;
 				Ok(serde_json::to_value(self.images(params)?)?)
 			}
+			screen::PREVIEW => {
+				let params = serde_json::from_value(request.params)?;
+				Ok(serde_json::to_value(self.preview_screen(params)?)?)
+			}
 			display::STYLE => {
 				let params = serde_json::from_value(request.params)?;
 				Ok(serde_json::to_value(self.style(params)?)?)
@@ -721,6 +729,10 @@ impl Server {
 				self.build()?;
 				if let Some(preview) = &self.preview {
 					preview.saved();
+				}
+				if let Some(preview) = &mut self.screen_preview {
+					// An invalid configuration is reported by the build.
+					let _ = preview.reload_config();
 				}
 			}
 			_ => {}

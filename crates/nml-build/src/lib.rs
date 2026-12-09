@@ -8,6 +8,7 @@ pub use link::LinkError;
 pub use link::Target;
 pub use link::label;
 pub use link::resolve;
+pub use preview::LinkedPage;
 pub use preview::PendingRender;
 pub use preview::Preview;
 pub use preview::PreviewPage;
@@ -1072,11 +1073,6 @@ impl PageLink<'_> {
 	) -> Result<Vec<Diagnostic>, BuildError> {
 		let path = &self.unit.path;
 		let mut deferred = None;
-		let linker = Linker {
-			index: self.index,
-			unit: self.unit,
-			live: self.live,
-		};
 		let positions: Vec<_> = template
 			.slots
 			.iter()
@@ -1099,37 +1095,12 @@ impl PageLink<'_> {
 			&positions,
 			|index| {
 				let stored = &template.slots[index];
-				let link = match &stored.slot {
-					Slot::Link(link) => link,
-					Slot::Deferred(slot) => {
-						let runtime = deferred.get_or_insert_with(|| {
-							DeferredRuntime::new(
-								self.resolver.clone(),
-								self.pages.clone(),
-								path.to_string(),
-							)
-						});
-						let token = place(stored);
-						return match runtime.fill(slot, &token) {
-							Ok(html) => Resolved::Value(html),
-							Err(diagnostic) => Resolved::Missing(diagnostic),
-						};
-					}
-					_ => return Resolved::Value(String::new()),
-				};
-				let target = link.target.to_string();
-				let kind = match linker.value(link) {
-					Ok(value) => return Resolved::Value(value),
-					Err(LinkError::Unresolved) => DiagnosticKind::UnresolvedReference { target },
-					Err(LinkError::Ambiguous(count)) => {
-						DiagnosticKind::AmbiguousReference { target, count }
-					}
-					Err(LinkError::Index(error)) => {
-						index_error = Some(error);
-						return Resolved::Value(String::new());
-					}
-				};
-				Resolved::Missing(Diagnostic::new(kind, DiagnosticMessage::new(place(stored))))
+				self.value(
+					&stored.slot,
+					|| place(stored),
+					&mut deferred,
+					&mut index_error,
+				)
 			},
 			out,
 		)
@@ -1152,6 +1123,56 @@ impl PageLink<'_> {
 			}
 		}
 		Ok(reported)
+	}
+}
+
+impl PageLink<'_> {
+	/// The value of a slot. `place` is where the slot is written, for its diagnostic;
+	/// `deferred` is the Lua state of deferred slots, made on first use. An error of the
+	/// index is kept in `index_error`, and the slot is left empty.
+	fn value(
+		&self,
+		slot: &Slot,
+		place: impl FnOnce() -> Token,
+		deferred: &mut Option<DeferredRuntime>,
+		index_error: &mut Option<IndexError>,
+	) -> Resolved {
+		let link = match slot {
+			Slot::Link(link) => link,
+			Slot::Deferred(slot) => {
+				let runtime = deferred.get_or_insert_with(|| {
+					DeferredRuntime::new(
+						self.resolver.clone(),
+						self.pages.clone(),
+						self.unit.path.to_string(),
+					)
+				});
+				return match runtime.fill(slot, &place()) {
+					Ok(html) => Resolved::Value(html),
+					Err(diagnostic) => Resolved::Missing(diagnostic),
+				};
+			}
+			Slot::Markup(markup) => return Resolved::Value(markup.clone()),
+			Slot::PostParse(_) => return Resolved::Value(String::new()),
+		};
+		let linker = Linker {
+			index: self.index,
+			unit: self.unit,
+			live: self.live,
+		};
+		let target = link.target.to_string();
+		let kind = match linker.value(link) {
+			Ok(value) => return Resolved::Value(value),
+			Err(LinkError::Unresolved) => DiagnosticKind::UnresolvedReference { target },
+			Err(LinkError::Ambiguous(count)) => {
+				DiagnosticKind::AmbiguousReference { target, count }
+			}
+			Err(LinkError::Index(error)) => {
+				*index_error = Some(error);
+				return Resolved::Value(String::new());
+			}
+		};
+		Resolved::Missing(Diagnostic::new(kind, DiagnosticMessage::new(place())))
 	}
 }
 

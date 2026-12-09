@@ -8,7 +8,11 @@ use std::path::Path;
 use std::path::PathBuf;
 use std::sync::Arc;
 
+use nml_document::Document;
+use nml_document::ElementId;
 use nml_document::ElementKind;
+use nml_document::SlotId;
+use nml_html::Resolved;
 use nml_lang::Language;
 use nml_lang::Resolver;
 use nml_lang::output_path;
@@ -19,6 +23,7 @@ use nml_render::recolor;
 use nml_workspace::Config;
 use nml_workspace::Index;
 use nml_workspace::Role;
+use nml_workspace::UnitRecord;
 
 use crate::BuildError;
 use crate::PageLink;
@@ -72,6 +77,34 @@ pub struct PreviewPage {
 	/// The renders (math, graphs, …) not in the cache: the page shows their source until
 	/// they are rendered with [`Preview::render`].
 	pub pending: Vec<PendingRender>,
+}
+
+/// A page as its document and the values of its slots: see [`Preview::linked`].
+#[derive(Debug)]
+pub struct LinkedPage {
+	pub title: String,
+	pub document: Document,
+	/// The value of each slot of the document, unescaped: text for links, markup for
+	/// deferred and post-parse slots.
+	pub slots: HashMap<SlotId, Resolved>,
+	/// The renders not in the cache, as [`PreviewPage::pending`].
+	pub pending: Vec<PendingRender>,
+}
+
+/// A page compiled for the preview, before it is linked.
+struct CompiledPage {
+	unit: UnitRecord,
+	/// The page's file.
+	absolute: PathBuf,
+	source: Arc<nml_source::Source>,
+	resolver: Arc<dyn Resolver>,
+	compiled: nml_lang::Compiled,
+	/// The SVG of the rendered elements the cache has.
+	rendered: HashMap<ElementId, String>,
+	pending: Vec<PendingRender>,
+	/// The page's output path.
+	output: String,
+	title: String,
 }
 
 /// A render the cache does not have.
@@ -181,6 +214,78 @@ impl Preview {
 	///
 	/// A page with errors is still shown, as far as it parses.
 	pub fn page(&mut self, path: &str) -> Result<Option<PreviewPage>, BuildError> {
+		let Some(page) = self.compile(path)? else {
+			return Ok(None);
+		};
+		let document = &page.compiled.unit.document;
+		let mut options = page_options(
+			&self.config,
+			&page.output,
+			document,
+			&page.title,
+			page.rendered,
+		);
+		options.source_offsets = true;
+		let file_of = |url: &nml_source::Url| crate::workspace_path(&self.root, url);
+		let template = store_template(document, &nml_html::compile(document, &options), file_of);
+		let pages: Arc<Vec<PageInfo>> = Arc::new(pages(&self.index)?);
+		let link = PageLink {
+			index: &self.index,
+			resolver: &page.resolver,
+			pages: &pages,
+			unit: &page.unit,
+			live: Some(&page.compiled.unit.exports),
+		};
+		let mut html = Vec::new();
+		link.fill(&page.source, &template, &mut html, &page.absolute)?;
+		let html = String::from_utf8(html).expect("pages are UTF-8");
+		Ok(Some(PreviewPage {
+			html,
+			pending: page.pending,
+		}))
+	}
+
+	/// The page at the workspace path `path` as it is now, as [`Preview::page`] sees it, but
+	/// as its document and the values of its slots rather than HTML: for a preview that is
+	/// not a browser. `None` if the index knows no such page.
+	pub fn linked(&mut self, path: &str) -> Result<Option<LinkedPage>, BuildError> {
+		let Some(page) = self.compile(path)? else {
+			return Ok(None);
+		};
+		let pages: Arc<Vec<PageInfo>> = Arc::new(pages(&self.index)?);
+		let link = PageLink {
+			index: &self.index,
+			resolver: &page.resolver,
+			pages: &pages,
+			unit: &page.unit,
+			live: Some(&page.compiled.unit.exports),
+		};
+		let document = &page.compiled.unit.document;
+		let mut slots = HashMap::new();
+		let mut deferred = None;
+		let mut index_error = None;
+		for (_, element) in document.descendants(document.root()) {
+			let (ElementKind::Slot(id) | ElementKind::Reference { href: id }) = element.kind else {
+				continue;
+			};
+			let place = || element.token.root();
+			let value = link.value(document.slot(id), place, &mut deferred, &mut index_error);
+			slots.insert(id, value);
+		}
+		if let Some(error) = index_error {
+			return Err(error.into());
+		}
+		Ok(Some(LinkedPage {
+			title: page.title,
+			document: page.compiled.unit.document,
+			slots,
+			pending: page.pending,
+		}))
+	}
+
+	/// Compiles the page at the workspace path `path` as it is now, with the renders the
+	/// cache has. `None` if the index knows no such page.
+	fn compile(&mut self, path: &str) -> Result<Option<CompiledPage>, BuildError> {
 		let Some(unit) = self.index.unit(path)?.filter(|u| u.role == Role::Page) else {
 			return Ok(None);
 		};
@@ -236,27 +341,21 @@ impl Preview {
 		let basename = path.rsplit('/').next().unwrap();
 		let basename = basename.strip_suffix(".nml").unwrap_or(basename);
 		let title = title(document).unwrap_or_else(|| basename.to_string());
-		let mut options = page_options(&self.config, &output, document, &title, rendered);
-		options.source_offsets = true;
-		let file_of = |url: &nml_source::Url| crate::workspace_path(&self.root, url);
-		let template = store_template(document, &nml_html::compile(document, &options), file_of);
-
 		for asset in &compiled.unit.assets {
 			self.live_assets
 				.insert(asset.output.clone(), asset.path.clone());
 		}
-		let pages: Arc<Vec<PageInfo>> = Arc::new(pages(&self.index)?);
-		let link = PageLink {
-			index: &self.index,
-			resolver: &resolver,
-			pages: &pages,
-			unit: &unit,
-			live: Some(&compiled.unit.exports),
-		};
-		let mut html = Vec::new();
-		link.fill(&source, &template, &mut html, &absolute)?;
-		let html = String::from_utf8(html).expect("pages are UTF-8");
-		Ok(Some(PreviewPage { html, pending }))
+		Ok(Some(CompiledPage {
+			unit,
+			absolute,
+			source,
+			resolver,
+			compiled,
+			rendered,
+			pending,
+			output,
+			title,
+		}))
 	}
 
 	/// Renders into the cache, with the external program. The next [`Preview::page`] shows
