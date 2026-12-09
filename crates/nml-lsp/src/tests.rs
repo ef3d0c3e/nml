@@ -3192,3 +3192,42 @@ fn renders_are_drawn_at_the_text_size() {
 	let height = images[0]["height"].as_u64().unwrap();
 	assert!((10..=30).contains(&height), "{height}");
 }
+
+#[test]
+fn footnotes_conceal_as_their_number() {
+	let client = Client::start(None);
+	let url = Url::parse("file:///tmp/nml-lsp-none/a.nml").unwrap();
+	client.open(
+		&url,
+		"a[^x] b[^y] c[^x]\n\n[^y]: Why.\n[^x]: Ex.\n[^z]: Unused.\n",
+	);
+	client.diagnostics();
+	let params = serde_json::json!({ "textDocument": { "uri": url.as_str() } });
+	let result = client.request(display::CONCEAL, params);
+	let conceals: Vec<display::ConcealInfo> = serde_json::from_value(result).unwrap();
+	let found: Vec<_> = (conceals.iter())
+		.map(|conceal| {
+			let range = (
+				conceal.range.start.line,
+				conceal.range.start.character,
+				conceal.range.end.character,
+			);
+			(range, serde_json::to_value(&conceal.conceal_text).unwrap())
+		})
+		.collect();
+	let footnote = |number: u32, name: &str| serde_json::json!({ "token": { "token": "footnote", "params": { "number": number, "name": name } } });
+	let hidden = serde_json::json!({ "text": "" });
+	assert_eq!(
+		found,
+		[
+			((0, 1, 5), footnote(1, "x")),
+			((0, 7, 11), footnote(2, "y")),
+			((0, 13, 17), footnote(1, "x")),
+			((2, 0, 5), footnote(2, "y")),
+			((3, 0, 5), footnote(1, "x")),
+			// Nothing refers to it: its markers are hidden.
+			((4, 0, 2), hidden.clone()),
+			((4, 3, 5), hidden),
+		]
+	);
+}

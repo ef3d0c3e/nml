@@ -44,8 +44,9 @@ pub(crate) enum ConcealTarget {
 	/// Shown instead of the range; empty to hide it.
 	Text(String),
 	/// Drawn by the editor as it chooses: `bullet` `{depth, numbered}`, `checkbox`
-	/// `{state}`, `block` and `block_name` `{name}` (a quote's or callout's), and `code`
-	/// `{language, name}` (a code block's opening line).
+	/// `{state}`, `block` and `block_name` `{name}` (a quote's or callout's), `code`
+	/// `{language, name}` (a code block's opening line), and `footnote` `{number, name}` (a
+	/// reference to a note, or the start of the note).
 	Token {
 		token: String,
 		params: serde_json::Value,
@@ -75,9 +76,17 @@ impl Server {
 		let mut conceals = Vec::new();
 		if let Some(analysis) = self.analyses.get(&url) {
 			let language = analysis.language.as_deref().unwrap_or(&self.language);
+			let document = &analysis.document;
+			let footnotes = (document.descendants(document.root()))
+				.filter_map(|(_, element)| match &element.kind {
+					ElementKind::FootnoteRef { name, number, .. } => Some((name.clone(), *number)),
+					_ => None,
+				})
+				.collect();
 			let mut markers = Markers {
 				language,
 				file: &url,
+				footnotes,
 				out: &mut conceals,
 			};
 			markers.nodes(&analysis.tree);
@@ -122,6 +131,8 @@ impl Server {
 struct Markers<'a> {
 	language: &'a nml_lang::Language,
 	file: &'a Url,
+	/// The number of each note that is referred to, by name.
+	footnotes: std::collections::HashMap<String, u32>,
 	out: &'a mut Vec<ConcealInfo>,
 }
 
@@ -153,6 +164,7 @@ impl Markers<'_> {
 						// A medium shows as written: its alternative text and its path.
 						Some("media") => true,
 						Some("link") => self.link(m),
+						Some("footnote_ref" | "footnote") => self.footnote(m),
 						_ => false,
 					};
 					for capture in &m.captures {
@@ -268,6 +280,27 @@ impl Markers<'_> {
 			self.text(&open.token);
 			self.text(&Token::new(source, middle.token.start()..close.token.end()));
 		}
+		true
+	}
+
+	/// A reference to a note, `[^name]`, or the start of the note, `[^name]:`: drawn as the
+	/// note's number. A note nothing refers to has no number.
+	fn footnote(&mut self, m: &RuleMatch) -> bool {
+		let (Some(open), Some(name), Some(close)) =
+			(m.capture("open"), m.capture("name"), m.capture("close"))
+		else {
+			return false;
+		};
+		let name = name.token.content();
+		let Some(number) = self.footnotes.get(name) else {
+			return false;
+		};
+		let range = Token::new(
+			open.token.source().clone(),
+			open.token.start()..close.token.end(),
+		);
+		let params = serde_json::json!({ "number": number, "name": name });
+		self.token(&range, "footnote", params);
 		true
 	}
 
