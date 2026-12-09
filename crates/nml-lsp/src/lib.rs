@@ -16,6 +16,7 @@ mod navigate;
 mod proxy;
 mod runs;
 mod semantic;
+mod spell;
 mod structure;
 mod symbols;
 
@@ -160,6 +161,7 @@ pub fn run(connection: Connection) -> Result<()> {
 				structure::MOVE_DOWN_COMMAND.into(),
 				TANGLE_COMMAND.into(),
 				agenda::TOGGLE_TASK_COMMAND.into(),
+				spell::ADD_WORD_COMMAND.into(),
 			],
 			..ExecuteCommandOptions::default()
 		}),
@@ -278,6 +280,16 @@ struct Server {
 	show_document: bool,
 	/// How many requests the server sent the client: their ids.
 	requests: u64,
+	/// When `nml.toml` was last changed, as it was read.
+	config_mtime: Option<std::time::SystemTime>,
+	/// The checker of spelling and grammar, if `[spell]` has one.
+	spell: Option<spell::SpellWorker>,
+	/// How many documents were sent to the checker: the version of each check.
+	spell_version: u64,
+	/// The prose of each open document last sent to the checker, and its version.
+	spell_segments: HashMap<Url, (u64, Vec<nml_spell::Segment>)>,
+	/// The checker's diagnostics of each open document.
+	spell_diagnostics: HashMap<Url, Vec<Diagnostic>>,
 }
 
 /// What the server knows of an open document, from its last compilation.
@@ -318,12 +330,7 @@ struct IncludeContext {
 impl Server {
 	fn new(connection: Connection, root: Option<PathBuf>, luals: Option<PathBuf>) -> Self {
 		let root = root.and_then(|root| root.canonicalize().ok());
-		let config = root.as_deref().and_then(|root| {
-			let path = root.join(CONFIG_FILE);
-			let content = std::fs::read_to_string(&path).ok()?;
-			let url = Url::from_file_path(&path).ok()?;
-			Config::parse(Arc::new(Source::new(url, content, 0))).ok()
-		});
+		let config = read_config(root.as_deref());
 		let (run_sender, run_receiver) = crossbeam_channel::unbounded();
 		let (image_sender, image_receiver) = crossbeam_channel::unbounded();
 		let mut server = Self {
@@ -355,7 +362,13 @@ impl Server {
 			code_lens_refresh: false,
 			show_document: false,
 			requests: 0,
+			config_mtime: None,
+			spell: None,
+			spell_version: 0,
+			spell_segments: HashMap::new(),
+			spell_diagnostics: HashMap::new(),
 		};
+		server.config_mtime = server.config_modified();
 		// Editors open the modules that come with NML from there.
 		if let (Some(root), Some(_)) = (&server.root, &server.config)
 			&& let Err(error) = nml_lua::write_std(root)
@@ -364,6 +377,7 @@ impl Server {
 			server.show_message(lsp_types::MessageType::WARNING, message);
 		}
 		server.start_luals();
+		server.start_spell();
 		server
 	}
 
@@ -415,6 +429,10 @@ impl Server {
 				Some(luals) => luals.receiver.clone(),
 				None => crossbeam_channel::never(),
 			};
+			let spell = match &self.spell {
+				Some(worker) => worker.done.clone(),
+				None => crossbeam_channel::never(),
+			};
 			let message = crossbeam_channel::select! {
 				recv(self.connection.receiver) -> message => match message {
 					Ok(message) => message,
@@ -429,6 +447,12 @@ impl Server {
 				recv(self.image_receiver.clone()) -> done => {
 					if let Ok(done) = done {
 						self.image_done(done)?;
+					}
+					continue;
+				}
+				recv(spell) -> done => {
+					if let Ok(done) = done {
+						self.spell_done(done)?;
 					}
 					continue;
 				}
@@ -549,6 +573,10 @@ impl Server {
 				let params: ExecuteCommandParams = serde_json::from_value(request.params)?;
 				if params.command == agenda::TOGGLE_TASK_COMMAND {
 					self.toggle_task(&params.arguments)?;
+					return Ok(serde_json::Value::Null);
+				}
+				if params.command == spell::ADD_WORD_COMMAND {
+					self.add_word(&params.arguments)?;
 					return Ok(serde_json::Value::Null);
 				}
 				if params.command == TANGLE_COMMAND {
@@ -676,6 +704,8 @@ impl Server {
 				self.analyses.remove(&url);
 				self.lua_documents.remove(&url);
 				self.lua_diagnostics.remove(&url);
+				self.spell_segments.remove(&url);
+				self.spell_diagnostics.remove(&url);
 				// A LuaLS that stopped is noticed through its messages.
 				if let Some(luals) = &mut self.luals {
 					let _ = luals.close(&url);
@@ -792,6 +822,7 @@ impl Server {
 	/// Compiles an open document from its buffer, with the other open documents as an
 	/// overlay, and publishes its diagnostics. The database is not written.
 	fn diagnose(&mut self, url: &Url) -> Result<()> {
+		self.reload_config_if_changed();
 		let Some(text) = self.buffers.get(url) else {
 			return Ok(());
 		};
@@ -875,6 +906,7 @@ impl Server {
 			.map(|diagnostic| convert::diagnostic(diagnostic, &self.localizer))
 			.collect();
 		self.nml_diagnostics.insert(url.clone(), diagnostics);
+		self.check_spelling(url);
 		self.publish_document(url)
 	}
 
@@ -882,6 +914,7 @@ impl Server {
 	fn publish_document(&self, url: &Url) -> Result<()> {
 		let mut diagnostics = self.nml_diagnostics.get(url).cloned().unwrap_or_default();
 		diagnostics.extend(self.lua_diagnostics.get(url).cloned().unwrap_or_default());
+		diagnostics.extend(self.spell_lsp_diagnostics(url));
 		self.publish(url, diagnostics)
 	}
 
@@ -929,11 +962,16 @@ impl Server {
 				.push(diagnostic);
 		}
 		let previous = std::mem::take(&mut self.built);
-		// LuaLS's diagnostics of open documents are kept.
-		let lua = |url: &Url| self.lua_diagnostics.get(url).cloned().unwrap_or_default();
+		// LuaLS's and the checker's diagnostics of open documents are kept.
+		let lua = |url: &Url| {
+			let mut kept = self.lua_diagnostics.get(url).cloned().unwrap_or_default();
+			kept.extend(self.spell_lsp_diagnostics(url));
+			kept
+		};
 		for url in previous.difference(&by_file.keys().cloned().collect()) {
 			self.publish(url, lua(url))?;
 		}
+		let mut built = BTreeSet::new();
 		for (url, diagnostics) in by_file {
 			let mut diagnostics: Vec<_> = diagnostics
 				.into_iter()
@@ -941,8 +979,9 @@ impl Server {
 				.collect();
 			diagnostics.extend(lua(&url));
 			self.publish(&url, diagnostics)?;
-			self.built.insert(url);
+			built.insert(url);
 		}
+		self.built = built;
 		Ok(())
 	}
 
@@ -956,6 +995,14 @@ impl Server {
 		self.connection.sender.send(notification.into())?;
 		Ok(())
 	}
+}
+
+/// The workspace's `nml.toml`, if it has a valid one.
+fn read_config(root: Option<&std::path::Path>) -> Option<Config> {
+	let path = root?.join(CONFIG_FILE);
+	let content = std::fs::read_to_string(&path).ok()?;
+	let url = Url::from_file_path(&path).ok()?;
+	Config::parse(Arc::new(Source::new(url, content, 0))).ok()
 }
 
 #[cfg(test)]

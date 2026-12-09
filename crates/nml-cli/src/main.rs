@@ -11,6 +11,7 @@ use nml_diagnostics::Localizer;
 
 mod agenda;
 mod serve;
+mod spell;
 
 #[derive(Debug, Parser)]
 #[command(name = "nml", version, about = "Not a Markup Language")]
@@ -51,6 +52,15 @@ enum Command {
 		#[arg(long)]
 		days: Option<i64>,
 	},
+	/// Check the spelling and grammar of the workspace's pages, with the checker of
+	/// `[spell]`.
+	Spell {
+		/// The workspace root, which holds `nml.toml`.
+		#[arg(long, default_value = ".")]
+		root: PathBuf,
+		/// The files to check, instead of every page.
+		files: Vec<PathBuf>,
+	},
 	/// Write the code blocks that have `tangle=path` to their files.
 	Tangle {
 		/// The workspace root, which holds `nml.toml`.
@@ -76,6 +86,7 @@ fn main() -> ExitCode {
 		Command::Build { root, output } => build(root, output),
 		Command::Serve { root, port, open } => serve::serve(&root, port, open),
 		Command::Tangle { root } => tangle(root),
+		Command::Spell { root, files } => spell::spell(&root, &files),
 		Command::Agenda { root, all, days } => agenda::agenda(&root, all, days),
 		Command::Lsp => match nml_lsp::run_stdio() {
 			Ok(()) => ExitCode::SUCCESS,

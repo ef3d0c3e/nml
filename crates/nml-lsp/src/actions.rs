@@ -33,7 +33,8 @@ impl Server {
 			return Ok(Vec::new());
 		};
 		let mut actions = Vec::new();
-		for diagnostic in &analysis.diagnostics {
+		let spelling = self.spell_diagnostics_of(&url);
+		for diagnostic in analysis.diagnostics.iter().chain(spelling) {
 			if convert::file(diagnostic) != url
 				|| !touches(
 					&convert::range(&diagnostic.primary().location),
@@ -69,6 +70,7 @@ impl Server {
 					..CodeAction::default()
 				}));
 			}
+			actions.extend(self.add_word_action(diagnostic));
 		}
 		actions.extend(self.structure_actions(&url, params.range.start.line));
 		actions.extend(self.table_actions(&url, params.range));

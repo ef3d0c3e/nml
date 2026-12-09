@@ -11,6 +11,7 @@ use crate::DiagnosticSeverity;
 /// - 4xxx: Lua
 /// - 5xxx: renderers
 /// - 6xxx: HTML output
+/// - 7xxx: spelling and grammar
 ///
 /// `message` is the Fluent message ID; each field is a Fluent argument of the same name.
 ///
@@ -216,6 +217,18 @@ pub enum DiagnosticKind {
 	InvalidLuaRule { rule: String, message: String },
 	#[diag(id = 4005, message = "diagnostic-deferred-module-not-imported")]
 	DeferredModuleNotImported { module: String },
+
+	/// A word a checker does not know: the message is the checker's own, and the rule its
+	/// name for what found it.
+	#[diag(id = 7001, message = "diagnostic-spelling", severity = warning)]
+	Spelling { message: String, rule: String },
+	/// A grammar mistake a checker found: the message and the rule are the checker's own.
+	#[diag(id = 7002, message = "diagnostic-grammar", severity = warning)]
+	Grammar { message: String, rule: String },
+	/// Typography or style a checker would change: the message and the rule are the
+	/// checker's own.
+	#[diag(id = 7003, message = "diagnostic-style", severity = hint)]
+	Style { message: String, rule: String },
 }
 
 /// Static description of a [`DiagnosticKind`] variant.

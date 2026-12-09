@@ -17,6 +17,7 @@ nml-lua.workspace = true
 nml-document.workspace = true
 nml-grammar.workspace = true
 nml-source.workspace = true
+nml-spell.workspace = true
 nml-workspace.workspace = true
 crossbeam-channel.workspace = true
 lsp-server.workspace = true

@@ -116,3 +116,12 @@ diagnostic-lua-fence-language = a `:lua` block holds Lua, not `{ $language }`: l
 diagnostic-lua-rule-outside-prologue = the rule `{ $rule }` is defined after the prologue: define rules in the prologue or in a module
 diagnostic-invalid-lua-rule = the rule `{ $rule }` cannot be added: { $message }
 diagnostic-deferred-module-not-imported = `{ $module }` is not imported: a deferred function comes from a module the document imports
+
+## Spelling and grammar (7xxx)
+
+diagnostic-spelling = { $message } [{ $rule }]
+    .replace = Replace with “{ $replacement }”
+diagnostic-grammar = { $message } [{ $rule }]
+    .replace = Replace with “{ $replacement }”
+diagnostic-style = { $message } [{ $rule }]
+    .replace = Replace with “{ $replacement }”

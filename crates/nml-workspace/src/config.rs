@@ -38,6 +38,81 @@ pub struct Config {
 	/// The runners of `:run` blocks, by name: `[run.<name>]`.
 	pub runners: std::collections::BTreeMap<String, nml_render::Runner>,
 	pub modules: Vec<Module>,
+	pub spell: SpellConfig,
+}
+
+/// The `[spell]` section: how prose is checked.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct SpellConfig {
+	/// The checker, if prose is checked.
+	pub checker: Option<SpellChecker>,
+	/// Words that are correct.
+	pub words: Vec<String>,
+	/// Where `words` is written, to add one.
+	pub words_range: Option<Range<usize>>,
+	/// The rules not to check, by the checker's name for them.
+	pub rules_off: Vec<String>,
+	/// Harper's English dialect: `american` by default.
+	pub dialect: Option<String>,
+	pub grammalecte: GrammalecteConfig,
+}
+
+impl SpellConfig {
+	/// The text of `nml.toml`, `text`, with `word` added to `[spell]`'s `words`.
+	pub fn with_word(&self, text: &str, word: &str) -> String {
+		let quoted = toml::Value::String(word.to_string()).to_string();
+		if let Some(range) = &self.words_range {
+			let array = &text[range.clone()];
+			let inner = array[1..array.len() - 1].trim_end();
+			let close = range.start + 1 + inner.len();
+			let insert = match inner.trim_start() {
+				"" => quoted,
+				inner if inner.ends_with(',') => format!(" {quoted}"),
+				_ => format!(", {quoted}"),
+			};
+			return format!("{}{insert}{}", &text[..close], &text[close..]);
+		}
+		let words = format!("words = [{quoted}]\n");
+		let mut offset = 0;
+		for line in text.split_inclusive('\n') {
+			offset += line.len();
+			if line.trim() == "[spell]" {
+				let newline = if line.ends_with('\n') { "" } else { "\n" };
+				return format!("{}{newline}{words}{}", &text[..offset], &text[offset..]);
+			}
+		}
+		let separator = match text {
+			"" => "",
+			_ if text.ends_with("\n\n") => "",
+			_ if text.ends_with('\n') => "\n",
+			_ => "\n\n",
+		};
+		format!("{text}{separator}[spell]\n{words}")
+	}
+}
+
+/// The checkers of `[spell]`'s `checker`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SpellChecker {
+	/// English, with Harper.
+	Harper,
+	/// French, with Grammalecte.
+	Grammalecte,
+}
+
+/// The names of the checkers.
+pub const SPELL_CHECKERS: [&str; 2] = ["harper", "grammalecte"];
+
+/// The `[spell.grammalecte]` section.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct GrammalecteConfig {
+	/// The Python program: `python3` by default.
+	pub python: Option<String>,
+	/// The directory holding the `grammalecte` package, relative to the workspace root; `~`
+	/// is the home directory.
+	pub path: Option<PathBuf>,
+	/// Grammalecte's options, on or off.
+	pub options: std::collections::BTreeMap<String, bool>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -92,6 +167,28 @@ struct RawAgenda {
 	done: Option<Vec<String>>,
 }
 
+/// The `[spell]` section.
+#[derive(Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawSpell {
+	checker: Option<Spanned<String>>,
+	words: Option<Spanned<Vec<String>>>,
+	#[serde(default)]
+	rules_off: Vec<String>,
+	dialect: Option<String>,
+	#[serde(default)]
+	grammalecte: RawGrammalecte,
+}
+
+#[derive(Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawGrammalecte {
+	python: Option<String>,
+	path: Option<PathBuf>,
+	#[serde(default)]
+	options: std::collections::BTreeMap<String, bool>,
+}
+
 /// A `[run.<name>]` section.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -143,6 +240,8 @@ struct Raw {
 	agenda: Option<Spanned<RawAgenda>>,
 	#[serde(default, rename = "module")]
 	modules: Vec<RawModule>,
+	#[serde(default)]
+	spell: RawSpell,
 }
 
 #[derive(Deserialize)]
@@ -313,6 +412,37 @@ impl Config {
 			}
 		}
 
+		let checker = match raw.spell.checker {
+			None => None,
+			Some(checker) => match checker.get_ref().as_str() {
+				"harper" => Some(SpellChecker::Harper),
+				"grammalecte" => Some(SpellChecker::Grammalecte),
+				name => {
+					let kind = DiagnosticKind::ConfigError {
+						message: format!(
+							"unknown checker `{name}`: it is one of `{}`",
+							SPELL_CHECKERS.join("`, `")
+						),
+					};
+					let location = DiagnosticMessage::new(token(checker.span()));
+					diagnostics.push(Diagnostic::new(kind, location));
+					None
+				}
+			},
+		};
+		let spell = SpellConfig {
+			checker,
+			words_range: raw.spell.words.as_ref().map(Spanned::span),
+			words: raw.spell.words.map(Spanned::into_inner).unwrap_or_default(),
+			rules_off: raw.spell.rules_off,
+			dialect: raw.spell.dialect,
+			grammalecte: GrammalecteConfig {
+				python: raw.spell.grammalecte.python,
+				path: raw.spell.grammalecte.path,
+				options: raw.spell.grammalecte.options,
+			},
+		};
+
 		if !diagnostics.is_empty() {
 			return Err(diagnostics);
 		}
@@ -328,6 +458,7 @@ impl Config {
 			render,
 			runners,
 			modules: modules.into_iter().map(|(module, _)| module).collect(),
+			spell,
 		})
 	}
 
@@ -541,5 +672,56 @@ root = "lib/nav"
 		assert_eq!(config.module_path("modules/std.nml"), None);
 		assert_eq!(config.module_path("index.nml"), None);
 		assert_eq!(config.module_path("modules/std/toc.txt"), None);
+	}
+
+	#[test]
+	fn spell() {
+		assert_eq!(parse("").unwrap().spell, SpellConfig::default());
+		let text = r#"
+[spell]
+checker = "grammalecte"
+words = ["nml", "Neovim"]
+rules_off = ["typo"]
+
+[spell.grammalecte]
+python = "python3.12"
+path = "~/opt/grammalecte"
+options = { nbsp = false }
+"#;
+		let spell = parse(text).unwrap().spell;
+		assert_eq!(spell.checker, Some(SpellChecker::Grammalecte));
+		assert_eq!(spell.words, ["nml", "Neovim"]);
+		assert_eq!(&text[spell.words_range.unwrap()], r#"["nml", "Neovim"]"#);
+		assert_eq!(spell.rules_off, ["typo"]);
+		assert_eq!(spell.grammalecte.python.as_deref(), Some("python3.12"));
+		assert!(!spell.grammalecte.options["nbsp"]);
+		let diagnostics = parse("[spell]\nchecker = \"aspell\"").unwrap_err();
+		assert_diagnostics!(diagnostics, [3002 @ 18..26]);
+	}
+
+	#[test]
+	fn words_are_added() {
+		let add = |text: &str| parse(text).unwrap().spell.with_word(text, "nml");
+		assert_eq!(add(""), "[spell]\nwords = [\"nml\"]\n");
+		assert_eq!(
+			add("output = \"o\"\n"),
+			"output = \"o\"\n\n[spell]\nwords = [\"nml\"]\n"
+		);
+		assert_eq!(
+			add("[spell]\nchecker = \"harper\"\n"),
+			"[spell]\nwords = [\"nml\"]\nchecker = \"harper\"\n"
+		);
+		assert_eq!(add("[spell]\nwords = []\n"), "[spell]\nwords = [\"nml\"]\n");
+		assert_eq!(
+			add("[spell]\nwords = [\"a\"]\n"),
+			"[spell]\nwords = [\"a\", \"nml\"]\n"
+		);
+		assert_eq!(
+			add("[spell]\nwords = [\n  \"a\",\n]\n"),
+			"[spell]\nwords = [\n  \"a\", \"nml\"\n]\n"
+		);
+		let config = parse("[spell]\nwords = []").unwrap().spell;
+		let text = config.with_word("[spell]\nwords = []", "it's \"x\"");
+		assert_eq!(parse(&text).unwrap().spell.words, ["it's \"x\""]);
 	}
 }

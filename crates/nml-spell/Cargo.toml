@@ -1,0 +1,23 @@
+[package]
+name = "nml-spell"
+description = "Spelling and grammar checking of NML documents, with Harper and Grammalecte."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+
+[dependencies]
+nml-diagnostics.workspace = true
+nml-document.workspace = true
+nml-source.workspace = true
+nml-workspace.workspace = true
+harper-core.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+nml-lang.workspace = true
+
+[lints]
+workspace = true

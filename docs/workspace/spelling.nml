@@ -1,0 +1,79 @@
+:import std.nav
+:import docs.page
+:export nav.category = Workspace
+:export nav.order = 54
+:export nav.title = Spelling and grammar
+:include /template/sidebar
+
+# Spelling and grammar
+
+NML checks the prose of a workspace with an external checker: [Harper](https://writewithharper.com) for English, or [Grammalecte](https://grammalecte.net) for French. The language server shows what it finds as you write, and `nml spell` prints it. Nothing is checked until `[spell]` in `nml.toml` names a checker:
+
+```
+[spell]
+checker = "harper"
+words = ["NML", "LuaLS"]
+```
+
+## What is checked {#prose}
+
+The checker reads the text of paragraphs, headings, captions, list entries, table cells and footnotes, without the markup: `the *docs*` is read as `the docs`. These stand in a sentence as a word, and nothing is reported in them:
+
+ * inline code, math, and other rendered or raw content;
+ * a link that shows its URL, and references;
+ * text that Lua writes.
+
+Code blocks, and blocks of math, LaTeX or raw output, are not read.
+
+## Harper {#harper}
+
+Harper checks English spelling and grammar. It is part of NML: there is nothing to install. `dialect` picks the English it expects: `"american"` (by default), `"british"`, `"canadian"`, `"australian"` or `"indian"`.
+
+```
+[spell]
+checker = "harper"
+dialect = "british"
+rules_off = ["SentenceCapitalization", "LongSentences"]
+```
+
+A rule's name is the one Harper gives it, such as `SpellCheck`, `OxfordComma` or `SentenceCapitalization`. Each issue ends with the name of the rule that found it, in brackets.
+
+## Grammalecte {#grammalecte}
+
+Grammalecte checks French spelling, grammar and typography. It is a Python program: NML runs it with Python 3 and keeps it running. [Download it](https://grammalecte.net/#download) and unpack it, then point `path` at the directory that holds its `grammalecte` package. If Python finds the package itself, for example because Grammalecte is installed with `pip`, `path` is not needed.
+
+```
+[spell]
+checker = "grammalecte"
+words = ["NML"]
+
+[spell.grammalecte]
+path = "~/opt/grammalecte"
+options = { nbsp = false }
+```
+
+| Key | Default | |
+|:----|:--------|:-|
+| `python` | `"python3"` | The Python program. |
+| `path` | none | The directory that holds the `grammalecte` package. A relative path is relative to the workspace's root; `~` is the home directory. |
+| `options` | `{}` | Grammalecte's options, on or off: `nbsp` checks non-breaking spaces before `:`, `;`, `!` and `?`, `typo` typography, `apos` typographic apostrophes. |
+
+`rules_off` takes the identifiers of Grammalecte's rules, which end each issue, in brackets.
+
+## Words {#words}
+
+`words` lists words that are correct: names, terms of the field, words the checker does not know. A word in lowercase is also accepted with capitals. In the language server, the code action on an unknown word adds it to `words` in `nml.toml`.
+
+## In the editor {#editor}
+
+The language server checks the open documents in the background, and only the paragraphs that change. Its diagnostics are information, and style is a hint; their source is the checker. A code action replaces the text with each of the checker's suggestions, where it is written as is: not across markup. A change to `nml.toml` is seen on the next edit.
+
+If the checker cannot start, the editor is told why, and nothing is checked.
+
+## nml spell {#cli}
+
+```sh
+nml spell [--root <root>] [files...]
+```
+
+Checks the pages of the workspace, or only the files given, and prints what the checker finds. It fails if it finds anything, so that it can run in continuous integration.

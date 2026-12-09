@@ -3194,6 +3194,109 @@ fn renders_are_drawn_at_the_text_size() {
 }
 
 #[test]
+fn spelling() {
+	let workspace = Workspace::new(
+		"spelling",
+		&[
+			("nml.toml", "[spell]\nchecker = \"harper\"\n"),
+			("a.nml", ""),
+		],
+	);
+	let client = Client::start(Some(&workspace.0));
+	let url = workspace.url("a.nml");
+	client.open(&url, "A speling mistake, and `cdoe`.\n");
+	// NML's diagnostics first, then the checker's.
+	let mut published = client.diagnostics();
+	while published.diagnostics.is_empty() {
+		published = client.diagnostics();
+	}
+	let [diagnostic] = published.diagnostics.as_slice() else {
+		panic!("{published:?}")
+	};
+	assert_eq!(diagnostic.source.as_deref(), Some("harper"));
+	assert_eq!(
+		diagnostic.severity,
+		Some(lsp_types::DiagnosticSeverity::INFORMATION)
+	);
+	assert_eq!(
+		diagnostic.range,
+		lsp_types::Range::new(position(0, 2), position(0, 9))
+	);
+
+	let params = lsp_types::CodeActionParams {
+		text_document: TextDocumentIdentifier::new(uri(&url)),
+		range: lsp_types::Range::new(position(0, 4), position(0, 4)),
+		context: Default::default(),
+		work_done_progress_params: Default::default(),
+		partial_result_params: Default::default(),
+	};
+	let result = client.request(
+		CodeActionRequest::METHOD,
+		serde_json::to_value(params).unwrap(),
+	);
+	let actions: Vec<lsp_types::CodeActionOrCommand> = serde_json::from_value(result).unwrap();
+	let titles: Vec<_> = (actions.iter())
+		.map(|action| match action {
+			lsp_types::CodeActionOrCommand::CodeAction(action) => action.title.clone(),
+			lsp_types::CodeActionOrCommand::Command(command) => command.title.clone(),
+		})
+		.collect();
+	assert!(
+		titles.contains(&"Replace with “spelling”".to_string()),
+		"{titles:?}"
+	);
+	assert_eq!(
+		titles.last().unwrap(),
+		"Add “speling” to the workspace's words"
+	);
+
+	// Adding the word checks again, without it.
+	let params = lsp_types::ExecuteCommandParams {
+		command: spell::ADD_WORD_COMMAND.into(),
+		arguments: vec!["speling".into()],
+		work_done_progress_params: Default::default(),
+	};
+	client.request(
+		ExecuteCommand::METHOD,
+		serde_json::to_value(params).unwrap(),
+	);
+	let config = fs::read_to_string(workspace.0.join("nml.toml")).unwrap();
+	assert_eq!(
+		config,
+		"[spell]\nwords = [\"speling\"]\nchecker = \"harper\"\n"
+	);
+	let mut published = client.diagnostics();
+	while !published.diagnostics.is_empty() {
+		published = client.diagnostics();
+	}
+}
+
+#[test]
+fn spelling_checker_that_does_not_start() {
+	let workspace = Workspace::new(
+		"spelling-missing",
+		&[(
+			"nml.toml",
+			"[spell]\nchecker = \"grammalecte\"\n\n[spell.grammalecte]\npython = \"nml-no-such-python\"\n",
+		)],
+	);
+	let client = Client::start(Some(&workspace.0));
+	let request = loop {
+		let message = client.receive();
+		if let Message::Notification(notification) = message
+			&& notification.method == "window/showMessage"
+		{
+			break notification;
+		}
+	};
+	let message = request.params["message"].as_str().unwrap();
+	assert!(
+		message.starts_with("spelling is not checked: cannot run"),
+		"{message}"
+	);
+}
+
+#[test]
 fn footnotes_conceal_as_their_number() {
 	let client = Client::start(None);
 	let url = Url::parse("file:///tmp/nml-lsp-none/a.nml").unwrap();

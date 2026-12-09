@@ -86,6 +86,19 @@ The `[agenda]` section sets the states of [[tasks#states|task headings]]: the ke
 | `todo` | `["TODO"]` | The states of tasks to do. |
 | `done` | `["DONE"]` | The states of tasks done. |
 
+## Spelling and grammar {#spell}
+
+The `[spell]` section sets how prose is checked: see [[spelling#]].
+
+| Key | Default | |
+|:----|:--------|:-|
+| `checker` | none | `"harper"` for English, or `"grammalecte"` for French. Without it, nothing is checked. |
+| `words` | `[]` | Words that are correct. |
+| `rules_off` | `[]` | The checker's rules not to check. |
+| `dialect` | `"american"` | Harper's English: `"british"`, `"canadian"`, `"australian"` or `"indian"`. |
+
+`[spell.grammalecte]` sets how [[spelling#grammalecte|Grammalecte]] runs.
+
 ## When it changes
 
 A change of the configuration builds every page again: it can change any of them.

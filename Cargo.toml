@@ -10,6 +10,7 @@ members = [
 	"crates/nml-lua-macros",
 	"crates/nml-lua",
 	"crates/nml-render",
+	"crates/nml-spell",
 	"crates/nml-html",
 	"crates/nml-workspace",
 	"crates/nml-build",
@@ -48,6 +49,7 @@ unicode-width = "0.2"
 syntect = { version = "5.3", default-features = false, features = ["default-syntaxes", "default-themes", "html", "regex-fancy"] }
 toml = "1"
 fluent-bundle = "0.16"
+harper-core = "3.2"
 fluent-syntax = "0.12"
 unic-langid = "0.9"
 nml-source = { path = "crates/nml-source" }
@@ -59,6 +61,7 @@ nml-lang = { path = "crates/nml-lang" }
 nml-lua-macros = { path = "crates/nml-lua-macros" }
 nml-lua = { path = "crates/nml-lua" }
 nml-render = { path = "crates/nml-render" }
+nml-spell = { path = "crates/nml-spell" }
 nml-html = { path = "crates/nml-html" }
 nml-workspace = { path = "crates/nml-workspace" }
 nml-build = { path = "crates/nml-build" }

@@ -7,7 +7,7 @@
 
 # Command line
 
-`nml` has four commands. `nml help <command>` describes each.
+`nml` has these commands. `nml help <command>` describes each.
 
 ## nml init {#init}
 
@@ -49,6 +49,14 @@ nml agenda [root] [--all] [--days N]
 ```
 
 Prints the [[tasks#agenda|agenda]] of the workspace: its open tasks, grouped as overdue, today, the next 7 days, later and undated. `--all` adds the tasks done, and `--days N` keeps those due within `N` days, overdue ones included. It updates the workspace's index first, without writing pages.
+
+## nml spell {#spell}
+
+```sh
+nml spell [--root <root>] [files...]
+```
+
+Checks the spelling and grammar of the workspace's pages, or of the files given, with the checker of `[spell]`: see [[spelling#cli]]. It fails if the checker finds anything.
 
 ## nml lsp {#lsp}
 
