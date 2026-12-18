@@ -86,12 +86,17 @@ pub fn hash(content: &[u8]) -> Vec<u8> {
 /// Compares the workspace's files with the index. A file whose `(mtime, size)` match its
 /// unit is unchanged without being read; otherwise its content hash decides.
 ///
-/// The output directory, the static directory, `.nml/` and hidden directories are skipped.
+/// The output directory, the static directory, `.nml/` and hidden directories are skipped,
+/// but for the pages the build generates, in [`crate::wiki::GENERATED_DIR`].
 pub fn scan(root: &Path, config: &Config, index: &Index) -> Result<Scan, ScanError> {
 	let mut paths = Vec::new();
 	let mut skip = vec![root.join(&config.output), root.join(".nml")];
 	skip.extend(config.html.static_dir.as_ref().map(|dir| root.join(dir)));
 	collect(root, &skip, &mut paths)?;
+	let generated = root.join(crate::wiki::GENERATED_DIR);
+	if generated.is_dir() {
+		collect(&generated, &[], &mut paths)?;
+	}
 	paths.sort();
 
 	let now = SystemTime::now()
@@ -106,7 +111,7 @@ pub fn scan(root: &Path, config: &Config, index: &Index) -> Result<Scan, ScanErr
 			.map(|c| c.as_os_str().to_string_lossy())
 			.collect::<Vec<_>>()
 			.join("/");
-		let role = if config.is_page(relative) {
+		let role = if relative.starts_with(crate::wiki::GENERATED_DIR) || config.is_page(relative) {
 			Role::Page
 		} else {
 			Role::Library

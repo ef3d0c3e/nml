@@ -45,6 +45,7 @@ pub const STD: &[(&str, &str)] = &[
 	("toc", include_str!("../std/toc.nml")),
 	("nav", include_str!("../std/nav.nml")),
 	("agenda", include_str!("../std/agenda.nml")),
+	("wiki", include_str!("../std/wiki.nml")),
 ];
 
 /// Where editors find the modules that come with NML, relative to the workspace root: a

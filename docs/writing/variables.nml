@@ -73,7 +73,7 @@ Two exported variables file a page, for scripts that list pages by subject:
 :export wiki.category = languages/rust, tools
 ```
 
-Spaces around names do not count. Scripts see them in the `tags` and `categories` of [[deferred#defer|`nml.pages()`]], and only pages are filed.
+Spaces around names do not count. Each tag and category gets a page that lists its pages, and [[std#wiki|std.wiki]] shows them; scripts see them in the `tags` and `categories` of [[deferred#defer|`nml.pages()`]]. Only pages are filed.
 
 ## Built-in variables
 

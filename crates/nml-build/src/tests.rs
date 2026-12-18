@@ -2448,7 +2448,11 @@ end
 		":export wiki.tags = rust\n:export wiki.category = languages/rust, tools\n# Rust\n",
 	);
 	let report = workspace.build();
-	assert_eq!(report.written, ["index.nml", "rust.nml"]);
+	// With the page of the new category, `tools`.
+	assert_eq!(
+		report.written,
+		[".nml/wiki/categories/tools.nml", "index.nml", "rust.nml"]
+	);
 	let output = workspace.output("index.html");
 	assert!(
 		output.contains("Rust: rust | languages/rust+tools"),
@@ -2673,4 +2677,99 @@ fn graph_in_the_output() {
 	assert!(!workspace.0.join("public/nml-graph.js").exists());
 	assert!(!workspace.0.join("public/nml-graph.json").exists());
 	assert!(!workspace.output("index.html").contains("nml-graph"));
+}
+
+#[test]
+fn pages_of_tags_and_categories() {
+	let workspace = Workspace::new(
+		"wiki-pages",
+		&[
+			("nml.toml", "[wiki]\ntags = \"t\"\n"),
+			(
+				"rust.nml",
+				":import std.wiki\n:export wiki.tags = systems, type theory\n:export wiki.category = languages/rust\n# Rust\n:wiki-tags\n",
+			),
+			("c.nml", ":export wiki.tags = systems\n# C\n"),
+		],
+	);
+	let report = workspace.build();
+	assert_diagnostics!(report.diagnostics, []);
+	let generated = |path: &str| workspace.0.join(".nml/wiki").join(path).exists();
+	assert!(generated("t/systems.nml") && generated("t/type-theory.nml"));
+	assert!(generated("categories/languages.nml") && generated("categories/languages/rust.nml"));
+	let systems = workspace.output("t/systems.html");
+	assert!(
+		systems.contains(
+			"<li><a href=\"../c.html\">C</a></li>\n<li><a href=\"../rust.html\">Rust</a></li>"
+		),
+		"{systems}"
+	);
+	assert!(
+		workspace
+			.output("rust.html")
+			.contains("<a href=\"t/systems.html\">#systems</a>")
+	);
+
+	// Nothing changed: nothing is parsed, the pages stay.
+	let report = workspace.build();
+	assert!(report.parsed.is_empty(), "{:?}", report.parsed);
+	assert!(generated("t/systems.nml"));
+
+	// A page written by hand for a tag: it replaces the generated one, and links go to it.
+	workspace.write(
+		"systems.nml",
+		":import std.wiki\n:export wiki.tag_page = systems\n# Systems programming\n:wiki-pages\n",
+	);
+	let report = workspace.build();
+	assert_diagnostics!(report.diagnostics, []);
+	assert!(!generated("t/systems.nml"));
+	assert!(!workspace.0.join("public/t/systems.html").exists());
+	assert!(
+		workspace
+			.output("rust.html")
+			.contains("<a href=\"systems.html\">#systems</a>")
+	);
+	assert!(
+		workspace
+			.output("systems.html")
+			.contains("<a href=\"c.html\">C</a>")
+	);
+
+	// A tag no page has any more: its page goes.
+	workspace.write(
+		"rust.nml",
+		":import std.wiki\n:export wiki.tags = systems\n:export wiki.category = languages/rust\n# Rust\n:wiki-tags\n",
+	);
+	workspace.build();
+	assert!(!generated("t/type-theory.nml"));
+	assert!(!workspace.0.join("public/t/type-theory.html").exists());
+
+	// Turned off: no page is made.
+	workspace.write("nml.toml", "[wiki]\ngenerate = false\n");
+	workspace.build();
+	assert!(!workspace.0.join(".nml/wiki/categories").exists());
+	assert!(!workspace.0.join("public/categories").exists());
+}
+
+#[test]
+fn menus_leave_out_hidden_pages() {
+	let workspace = Workspace::new(
+		"nav-hidden",
+		&[
+			("nml.toml", ""),
+			(
+				"index.nml",
+				":import std.nav\n:export wiki.tags = x\n# Home\n:nav\n",
+			),
+			("secret.nml", ":export nav.hidden = true\n# Secret\n"),
+		],
+	);
+	assert_diagnostics!(workspace.build().diagnostics, []);
+	let index = workspace.output("index.html");
+	assert!(index.contains(">Home</a>"), "{index}");
+	// Neither the hidden page nor the page made for the tag.
+	assert!(
+		!index.contains("Secret") && !index.contains("tags/x.html"),
+		"{index}"
+	);
 }

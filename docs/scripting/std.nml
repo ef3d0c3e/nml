@@ -38,6 +38,44 @@ Headings with the class `unlisted` are left out, and those with `unnumbered` are
 
 It is a `<div class="agenda">` list of days, each a list of tasks.
 
+## std.wiki {#wiki}
+
+`std.wiki` shows the [[variables#tags|tags and categories]] of pages, and the pages of each. Its lists are made when the page is linked, so they follow pages as they change.
+
+| Command | |
+|:--------|:-|
+| `:wiki-tags` | The page's tags and categories, each a link to its page: a `<div class="wiki-tags">`. |
+| `:wiki-pages` | On the page of a tag or a category, its pages; a category's page lists its subcategories first, with how many pages each holds. |
+| `:wiki-index` | Every tag with how many pages have it, and the tree of categories. |
+
+```
+:import std.wiki
+:export wiki.tags = parsing, rust
+:export wiki.category = languages/rust
+
+# The borrow checker
+:wiki-tags
+```
+
+### The pages of tags and categories {#wiki-pages}
+
+The build makes a page for each tag, `tags/<tag>.html`, and for each category and the categories that hold it, `categories/languages.html` and `categories/languages/rust.html`. Each has the tag's or category's name as its title, then `:wiki-pages`. They are files the build writes in `.nml/wiki/`, and builds like the others: they go when their tag does.
+
+A page can be the page of a tag or a category instead, to say more about it: the build then makes none, and links go to it.
+
+```
+:import std.wiki
+:export wiki.tag_page = rust
+
+# Rust
+
+Everything about Rust in this wiki:
+
+:wiki-pages
+```
+
+The `[wiki]` section of the [[configuration#wiki|configuration]] says where the pages go, and what they include for the site's layout.
+
 ## std.nav {#nav}
 
 `:nav` lists the workspace's pages, grouped by category. It is made when the page is linked, so it follows pages as they are added, removed or renamed. This documentation's sidebar is a `:nav`.
@@ -55,6 +93,7 @@ A page says where it goes with exported variables:
 | `nav.category` | Its group. Pages without one come first. |
 | `nav.order` | A number that orders the pages of a group, which are then ordered by title. Groups come in the order of their first page, then by name. |
 | `nav.title` | What the menu shows, instead of the page's title. |
+| `nav.hidden` | `true` to leave the page out of the menu, as the [[wiki-pages|pages of tags and categories]] are. |
 
 ```
 :export nav.category = Guides

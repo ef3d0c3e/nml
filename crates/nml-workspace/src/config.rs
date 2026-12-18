@@ -39,6 +39,35 @@ pub struct Config {
 	pub runners: std::collections::BTreeMap<String, nml_render::Runner>,
 	pub modules: Vec<Module>,
 	pub spell: SpellConfig,
+	pub wiki: WikiConfig,
+}
+
+/// The `[wiki]` section: the pages the build makes for tags and categories.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WikiConfig {
+	/// Whether the build makes a page for each tag and category that no page claims.
+	pub generate: bool,
+	/// Where tags' pages are written, in the output directory: `tags/<tag>.html`.
+	pub tags: String,
+	/// Where categories' pages are written: `categories/<path>.html`.
+	pub categories: String,
+	/// Modules the pages import, besides `std.wiki`.
+	pub imports: Vec<String>,
+	/// A file the pages include before their heading, for the site's layout: a path as
+	/// `:include` takes it.
+	pub include: Option<String>,
+}
+
+impl Default for WikiConfig {
+	fn default() -> Self {
+		Self {
+			generate: true,
+			tags: "tags".into(),
+			categories: "categories".into(),
+			imports: Vec::new(),
+			include: None,
+		}
+	}
 }
 
 /// The `[spell]` section: how prose is checked.
@@ -165,6 +194,18 @@ struct RawTexEnvironment {
 	latex: Option<String>,
 }
 
+/// The `[wiki]` section.
+#[derive(Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawWiki {
+	generate: Option<bool>,
+	tags: Option<String>,
+	categories: Option<String>,
+	#[serde(default)]
+	imports: Vec<String>,
+	include: Option<String>,
+}
+
 /// The `[agenda]` section.
 #[derive(Default, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -252,6 +293,8 @@ struct Raw {
 	modules: Vec<RawModule>,
 	#[serde(default)]
 	spell: RawSpell,
+	#[serde(default)]
+	wiki: RawWiki,
 }
 
 #[derive(Deserialize)]
@@ -471,6 +514,22 @@ impl Config {
 			runners,
 			modules: modules.into_iter().map(|(module, _)| module).collect(),
 			spell,
+			wiki: {
+				let defaults = WikiConfig::default();
+				let directory = |value: Option<String>, default: String| {
+					value
+						.map(|value| value.trim_matches('/').to_string())
+						.filter(|value| !value.is_empty())
+						.unwrap_or(default)
+				};
+				WikiConfig {
+					generate: raw.wiki.generate.unwrap_or(defaults.generate),
+					tags: directory(raw.wiki.tags, defaults.tags),
+					categories: directory(raw.wiki.categories, defaults.categories),
+					imports: raw.wiki.imports,
+					include: raw.wiki.include,
+				}
+			},
 		})
 	}
 

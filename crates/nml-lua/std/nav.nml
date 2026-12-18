@@ -13,6 +13,7 @@
 :: * `nav.order`: a number, to order the pages of a group; then by title. Groups come in
 ::   the order of their first page, then by name.
 :: * `nav.title`: shown instead of the page's title.
+:: * `nav.hidden`: `true` to leave the page out, as the pages of tags and categories are.
 ::
 :: ```nml
 :: :export nav.category = Guides
@@ -27,12 +28,14 @@
 function menu()
 	local groups, names = {}, {}
 	for _, page in ipairs(nml.pages()) do
-		local category = page.variables["nav.category"] or ""
-		if not groups[category] then
-			groups[category] = {}
-			table.insert(names, category)
+		if page.variables["nav.hidden"] ~= "true" then
+			local category = page.variables["nav.category"] or ""
+			if not groups[category] then
+				groups[category] = {}
+				table.insert(names, category)
+			end
+			table.insert(groups[category], page)
 		end
-		table.insert(groups[category], page)
 	end
 	local function order(page)
 		return tonumber(page.variables["nav.order"]) or math.huge

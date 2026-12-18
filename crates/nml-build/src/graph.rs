@@ -42,7 +42,8 @@ pub struct Edge {
 }
 
 /// The graph of the pages as the index knows them. References a page makes to itself, to
-/// libraries, and those that do not resolve are left out.
+/// libraries, and those that do not resolve are left out, and so are the pages of tags and
+/// categories.
 pub fn graph(index: &Index) -> Result<Graph, BuildError> {
 	let mut filed: HashMap<String, (Vec<String>, Vec<String>)> = HashMap::new();
 	for (path, kind, name) in index.tags()? {
@@ -52,8 +53,10 @@ pub fn graph(index: &Index) -> Result<Graph, BuildError> {
 			TagKind::Category => categories.push(name),
 		}
 	}
+	// Not the pages made for tags and categories: they only list others.
+	let generated = format!("{}/", nml_workspace::wiki::GENERATED_DIR);
 	let pages: Vec<_> = (index.units()?.into_iter())
-		.filter(|unit| unit.role == Role::Page)
+		.filter(|unit| unit.role == Role::Page && !unit.path.starts_with(&generated))
 		.collect();
 	let position: HashMap<i64, usize> = (pages.iter().enumerate())
 		.map(|(position, unit)| (unit.id, position))

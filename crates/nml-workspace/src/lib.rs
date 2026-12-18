@@ -14,6 +14,7 @@ pub use config::Module;
 pub use config::SPELL_CHECKERS;
 pub use config::SpellChecker;
 pub use config::SpellConfig;
+pub use config::WikiConfig;
 pub use index::FileState;
 pub use index::Index;
 pub use index::IndexError;

@@ -8,6 +8,15 @@
 //! Tags are flat; categories are paths of names separated by `/`, and a category holds the
 //! pages of its subcategories. A page can have several of each, separated by commas.
 
+/// Where the build writes the pages it makes for tags and categories, relative to the
+/// workspace root. They are pages whatever the configuration says.
+pub const GENERATED_DIR: &str = ".nml/wiki";
+
+/// The variable a page sets to be the page of a tag, instead of the one the build makes.
+pub const TAG_PAGE_VARIABLE: &str = "wiki.tag_page";
+/// The variable a page sets to be the page of a category.
+pub const CATEGORY_PAGE_VARIABLE: &str = "wiki.category_page";
+
 /// The variable that holds a page's tags.
 pub const TAGS_VARIABLE: &str = "wiki.tags";
 /// The variable that holds a page's categories.
@@ -79,6 +88,85 @@ pub fn ancestors(category: &str) -> impl Iterator<Item = &str> {
 		.chain(std::iter::once(category))
 }
 
+/// A name in a URL: lowercase letters and digits, the rest as `-`. `type theory` is
+/// `type-theory`.
+pub fn slug(name: &str) -> String {
+	let mut slug = String::new();
+	for c in name.chars().flat_map(char::to_lowercase) {
+		if c.is_alphanumeric() {
+			slug.push(c);
+		} else if !slug.is_empty() && !slug.ends_with('-') {
+			slug.push('-');
+		}
+	}
+	match slug.trim_end_matches('-') {
+		"" => "-".to_string(),
+		slug => slug.to_string(),
+	}
+}
+
+/// The pages the build makes: for each tag and category of `filed` that no page of
+/// `claimed` is the page of, its file in [`GENERATED_DIR`] (relative to it) and its
+/// content. Categories that only hold others get one too.
+pub fn generated_pages(
+	config: &crate::WikiConfig,
+	filed: &[(TagKind, String)],
+	claimed: &[(TagKind, String)],
+) -> std::collections::BTreeMap<String, String> {
+	use std::collections::BTreeSet;
+	let mut names: BTreeSet<(TagKind, String)> = BTreeSet::new();
+	for (kind, name) in filed {
+		match kind {
+			TagKind::Tag => {
+				names.insert((*kind, name.clone()));
+			}
+			TagKind::Category => {
+				names.extend(ancestors(name).map(|name| (*kind, name.to_string())));
+			}
+		}
+	}
+	let mut pages = std::collections::BTreeMap::new();
+	let mut taken: BTreeSet<String> = BTreeSet::new();
+	for (kind, name) in names {
+		if claimed.contains(&(kind, name.clone())) {
+			continue;
+		}
+		let (directory, variable) = match kind {
+			TagKind::Tag => (&config.tags, TAG_PAGE_VARIABLE),
+			TagKind::Category => (&config.categories, CATEGORY_PAGE_VARIABLE),
+		};
+		let slug = name.split('/').map(slug).collect::<Vec<_>>().join("/");
+		// Names that make the same slug: the later ones are numbered.
+		let mut path = format!("{directory}/{slug}");
+		let mut n = 1;
+		while !taken.insert(path.clone()) {
+			n += 1;
+			path = format!("{directory}/{slug}-{n}");
+		}
+		let what = match kind {
+			TagKind::Tag => "tag",
+			TagKind::Category => "category",
+		};
+		let mut content = format!(
+			":: The page of the {what} `{name}`, made by the build. A page that exports\n\
+			:: `{variable} = {name}` replaces it.\n:import std.wiki\n"
+		);
+		for module in &config.imports {
+			content.push_str(&format!(":import {module}\n"));
+		}
+		content.push_str(&format!(
+			":set nml.reference_key = {path}\n:set nml.output = {path}.html\n\
+			:export {variable} = {name}\n:export nav.hidden = true\n"
+		));
+		if let Some(include) = &config.include {
+			content.push_str(&format!(":include {include}\n"));
+		}
+		content.push_str(&format!("\n# {name}\n\n:wiki-pages\n"));
+		pages.insert(format!("{path}.nml"), content);
+	}
+	pages
+}
+
 #[cfg(test)]
 mod tests {
 	use super::*;
@@ -90,6 +178,50 @@ mod tests {
 			["rust", "type theory"]
 		);
 		assert!(parse(TagKind::Tag, " , ").is_empty());
+	}
+
+	#[test]
+	fn slugs() {
+		assert_eq!(slug("Type theory"), "type-theory");
+		assert_eq!(slug("C++ / C#"), "c-c");
+		assert_eq!(slug("Été"), "été");
+		assert_eq!(slug("!"), "-");
+	}
+
+	#[test]
+	fn pages_of_tags_and_categories() {
+		let config = crate::WikiConfig {
+			imports: vec!["docs.page".into()],
+			include: Some("/template/sidebar".into()),
+			..crate::WikiConfig::default()
+		};
+		let filed = [
+			(TagKind::Tag, "Type theory".to_string()),
+			(TagKind::Tag, "type-theory".to_string()),
+			(TagKind::Tag, "rust".to_string()),
+			(TagKind::Category, "languages/rust".to_string()),
+		];
+		let claimed = [(TagKind::Tag, "rust".to_string())];
+		let pages = generated_pages(&config, &filed, &claimed);
+		assert_eq!(
+			pages.keys().collect::<Vec<_>>(),
+			[
+				"categories/languages.nml",
+				"categories/languages/rust.nml",
+				"tags/type-theory-2.nml",
+				"tags/type-theory.nml",
+			]
+		);
+		assert_eq!(
+			pages["categories/languages/rust.nml"],
+			":: The page of the category `languages/rust`, made by the build. A page that exports\n\
+			:: `wiki.category_page = languages/rust` replaces it.\n\
+			:import std.wiki\n:import docs.page\n\
+			:set nml.reference_key = categories/languages/rust\n\
+			:set nml.output = categories/languages/rust.html\n\
+			:export wiki.category_page = languages/rust\n:export nav.hidden = true\n\
+			:include /template/sidebar\n\n# languages/rust\n\n:wiki-pages\n"
+		);
 	}
 
 	#[test]

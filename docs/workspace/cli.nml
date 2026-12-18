@@ -71,7 +71,7 @@ nml search parser | fzf --ansi | cut -d: -f1,2 | sed 's/:/ +/' | xargs -o nvim
 nml pages [root] [--json]
 ```
 
-Lists the workspace's pages, a line each: the path, the title, the [[variables#tags|tags]] and the categories, separated by tabs. `--json` prints a list of `{ path, name, title, url, tags, categories }`, where `name` is the page's name in references. It updates the workspace's index first, without writing pages.
+Lists the workspace's pages, but those the build makes for [[std#wiki-pages|tags and categories]], a line each: the path, the title, the [[variables#tags|tags]] and the categories, separated by tabs. `--json` prints a list of `{ path, name, title, url, tags, categories }`, where `name` is the page's name in references. It updates the workspace's index first, without writing pages.
 
 ## nml graph {#graph}
 

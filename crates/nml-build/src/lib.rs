@@ -449,6 +449,9 @@ impl Builder {
 			self.commit(file, source, compiled)?;
 		}
 		self.index.set_meta(CONFIG_HASH, config_hash)?;
+		if !self.single_file {
+			self.build_generated(config_changed)?;
+		}
 
 		// Relink the pages whose last link had errors, those that use an affected symbol, and
 		// those with deferred slots if the pages changed.
@@ -749,6 +752,107 @@ impl Builder {
 		self.write_if_changed(nml_html::DEFAULT_STYLESHEET, nml_html::DEFAULT_STYLE)
 	}
 
+	/// Makes the pages of the tags and categories the committed pages have, and parses
+	/// those that changed, before anything is linked.
+	fn build_generated(&mut self, config_changed: bool) -> Result<(), BuildError> {
+		if !self.generate()? && !config_changed {
+			return Ok(());
+		}
+		let scan = nml_workspace::scan(&self.root, &self.config, &self.index)?;
+		let prefix = format!("{}/", nml_workspace::wiki::GENERATED_DIR);
+		for path in scan.removed.iter().filter(|path| path.starts_with(&prefix)) {
+			self.remove(path)?;
+		}
+		let mut to_parse = Vec::new();
+		for file in scan
+			.files
+			.iter()
+			.filter(|file| file.path.starts_with(&prefix))
+		{
+			if file.change == Change::Unchanged && self.index.unit(&file.path)?.is_some() {
+				continue;
+			}
+			let source = match &file.content {
+				Some(content) => source(&file.absolute, content.clone()),
+				None => read(&file.absolute)?,
+			};
+			to_parse.push((file, source));
+		}
+		for (file, source) in to_parse {
+			let compiled = nml_lang::compile(
+				&self.language,
+				source.clone(),
+				&file.path,
+				self.resolver.clone(),
+			);
+			self.commit(file, source, compiled)?;
+		}
+		Ok(())
+	}
+
+	/// Writes the pages of tags and categories that no page claims to
+	/// [`nml_workspace::wiki::GENERATED_DIR`], and deletes those of tags that went away.
+	/// Whether anything changed.
+	fn generate(&mut self) -> Result<bool, BuildError> {
+		use nml_workspace::wiki;
+		let generated = |path: &str| path.starts_with(&format!("{}/", wiki::GENERATED_DIR));
+		let mut pages = BTreeMap::new();
+		if self.config.wiki.generate {
+			let filed: Vec<_> = (self.index.tags()?.into_iter())
+				.filter(|(path, _, _)| !generated(path))
+				.map(|(_, kind, name)| (kind, name))
+				.collect();
+			let mut claimed = Vec::new();
+			for (kind, variable) in [
+				(wiki::TagKind::Tag, wiki::TAG_PAGE_VARIABLE),
+				(wiki::TagKind::Category, wiki::CATEGORY_PAGE_VARIABLE),
+			] {
+				for (path, value) in self.index.variable_values(variable)? {
+					if !generated(&path) {
+						claimed.push((kind, value.trim().to_string()));
+					}
+				}
+			}
+			pages = wiki::generated_pages(&self.config.wiki, &filed, &claimed);
+		}
+		let directory = self.root.join(wiki::GENERATED_DIR);
+		let mut existing = Vec::new();
+		if directory.is_dir() {
+			walk(&directory, &[], &mut existing)?;
+		}
+		let mut changed = false;
+		for path in existing {
+			let relative = path.strip_prefix(&directory).unwrap();
+			let relative = (relative.components())
+				.map(|c| c.as_os_str().to_string_lossy())
+				.collect::<Vec<_>>()
+				.join("/");
+			if !pages.contains_key(&relative) {
+				fs::remove_file(&path).map_err(|e| BuildError::Io(path.clone(), e))?;
+				let mut dir = path.parent();
+				while let Some(current) = dir.filter(|d| d.starts_with(&directory)) {
+					if fs::remove_dir(current).is_err() {
+						break;
+					}
+					dir = current.parent();
+				}
+				changed = true;
+			}
+		}
+		for (relative, content) in pages {
+			let path = directory.join(&relative);
+			if fs::read_to_string(&path).is_ok_and(|current| current == content) {
+				continue;
+			}
+			if let Some(parent) = path.parent() {
+				fs::create_dir_all(parent).map_err(|e| BuildError::Io(parent.into(), e))?;
+			}
+			fs::write(&path, content).map_err(|e| BuildError::Io(path, e))?;
+			changed = true;
+		}
+		Ok(changed)
+	}
+
 	/// Writes the scripts of the search and the graph and their data, those the
 	/// configuration has, and deletes the others.
 	fn write_site_files(&self) -> Result<(), BuildError> {
@@ -803,6 +907,8 @@ impl Builder {
 	}
 
 	fn remove(&mut self, path: &str) -> Result<(), BuildError> {
+		// A page generated earlier in this build, then removed, is not linked.
+		self.to_link.remove(path);
 		let Some(unit) = self.index.unit(path)? else {
 			return Ok(());
 		};

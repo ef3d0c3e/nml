@@ -1,0 +1,230 @@
+:: **Wiki**: the [[variables#tags|tags and categories]] of pages, and the pages of each.
+::
+:: ```nml
+:: :import std.wiki
+:: :export wiki.tags = parsing, rust
+:: :export wiki.category = languages/rust
+::
+:: :wiki-tags
+:: ```
+::
+:: * `:wiki-tags` shows the page's tags and categories, each a link to its page.
+:: * `:wiki-pages`, on the page of a tag or a category, lists its pages; a category's page
+::   lists its subcategories first.
+:: * `:wiki-index` lists every tag, with how many pages have it, and the tree of categories.
+::
+:: The build makes a page for each tag and category. A page that exports
+:: `wiki.tag_page = <tag>` or `wiki.category_page = <category>` is that tag's or category's
+:: page instead: it shows the list with `:wiki-pages`.
+::
+:: The lists are made when the page is linked, so they follow pages as they change. They are
+:: `<div class="wiki-tags">`, `"wiki-pages"` and `"wiki-index"`.
+
+:lua
+```
+local GENERATED = ".nml/wiki/"
+
+-- The page of each tag and category, by name: one written by hand first.
+local function pages_of()
+	local tags, categories = {}, {}
+	for _, page in ipairs(nml.pages()) do
+		local generated = page.path:sub(1, #GENERATED) == GENERATED
+		for variable, map in pairs({ ["wiki.tag_page"] = tags, ["wiki.category_page"] = categories }) do
+			local name = page.variables[variable]
+			if name then
+				name = name:match("^%s*(.-)%s*$")
+				if not map[name] or (map[name].generated and not generated) then
+					map[name] = { url = page.url, generated = generated }
+				end
+			end
+		end
+	end
+	return tags, categories
+end
+
+local function current()
+	for _, page in ipairs(nml.pages()) do
+		if page.current then return page end
+	end
+end
+
+-- A link to the page of `name` in `map`, or its name alone.
+local function link(map, name, text)
+	local page = map[name]
+	if page then return nml.element("link", { url = page.url, text }) end
+	return text
+end
+
+local function by_title(a, b) return a.title < b.title end
+
+local function block(class, content)
+	local out = { nml.element("raw", { content = '<div class="' .. class .. '">', block = true }) }
+	for _, item in ipairs(content) do table.insert(out, item) end
+	table.insert(out, nml.element("raw", { content = "</div>", block = true }))
+	return out
+end
+
+local function page_list(pages)
+	table.sort(pages, by_title)
+	local items = {}
+	for _, page in ipairs(pages) do
+		table.insert(items, nml.element("list_item", { nml.element("link", { url = page.url, page.title }) }))
+	end
+	return nml.element("list", items)
+end
+
+-- Whether `category` is `parent` or under it.
+local function within(category, parent)
+	return category == parent or category:sub(1, #parent + 1) == parent .. "/"
+end
+
+function tags()
+	local page = current()
+	if not page or (#page.tags == 0 and #page.categories == 0) then return {} end
+	local tag_pages, category_pages = pages_of()
+	local parts = {}
+	for _, tag in ipairs(page.tags) do
+		if #parts > 0 then table.insert(parts, " ") end
+		table.insert(parts, link(tag_pages, tag, "#" .. tag))
+	end
+	for _, category in ipairs(page.categories) do
+		if #parts > 0 then table.insert(parts, " ") end
+		-- Each part of the path is a link to its category.
+		local path = ""
+		for part in category:gmatch("[^/]+") do
+			if path ~= "" then table.insert(parts, " / ") end
+			path = path == "" and part or path .. "/" .. part
+			table.insert(parts, link(category_pages, path, part))
+		end
+	end
+	return block("wiki-tags", { nml.element("paragraph", parts) })
+end
+
+function pages()
+	local page = current()
+	if not page then return {} end
+	local tag = page.variables["wiki.tag_page"]
+	local category = page.variables["wiki.category_page"]
+	local out = {}
+	if tag then
+		tag = tag:match("^%s*(.-)%s*$")
+		local found = {}
+		for _, other in ipairs(nml.pages()) do
+			for _, name in ipairs(other.tags) do
+				if name == tag then table.insert(found, other) break end
+			end
+		end
+		table.insert(out, page_list(found))
+	elseif category then
+		category = category:match("^%s*(.-)%s*$")
+		local _, category_pages = pages_of()
+		-- The categories right under it, with how many pages each holds.
+		local children, counts, found = {}, {}, {}
+		for _, other in ipairs(nml.pages()) do
+			local counted, direct = {}, false
+			for _, name in ipairs(other.categories) do
+				if name == category then direct = true end
+				if name ~= category and within(name, category) then
+					local child = category .. "/" .. name:sub(#category + 2):match("^[^/]+")
+					if not counts[child] then
+						counts[child] = 0
+						table.insert(children, child)
+					end
+					if not counted[child] then
+						counts[child] = counts[child] + 1
+						counted[child] = true
+					end
+				end
+			end
+			if direct then table.insert(found, other) end
+		end
+		table.sort(children)
+		if #children > 0 then
+			local items = {}
+			for _, child in ipairs(children) do
+				local name = child:match("[^/]+$")
+				table.insert(items, nml.element("list_item", {
+					classes = { "category" },
+					link(category_pages, child, name),
+					" (" .. counts[child] .. ")",
+				}))
+			end
+			table.insert(out, nml.element("list", items))
+		end
+		if #found > 0 then table.insert(out, page_list(found)) end
+	end
+	return block("wiki-pages", out)
+end
+
+function index()
+	local tag_pages, category_pages = pages_of()
+	local counts, names = {}, {}
+	local tree = { children = {}, names = {} }
+	for _, page in ipairs(nml.pages()) do
+		for _, tag in ipairs(page.tags) do
+			if not counts[tag] then
+				counts[tag] = 0
+				table.insert(names, tag)
+			end
+			counts[tag] = counts[tag] + 1
+		end
+		local seen = {}
+		for _, category in ipairs(page.categories) do
+			local node, path = tree, ""
+			for part in category:gmatch("[^/]+") do
+				path = path == "" and part or path .. "/" .. part
+				if not node.children[part] then
+					node.children[part] = { path = path, children = {}, names = {}, count = 0 }
+					table.insert(node.names, part)
+				end
+				node = node.children[part]
+				if not seen[path] then
+					node.count = node.count + 1
+					seen[path] = true
+				end
+			end
+		end
+	end
+	table.sort(names)
+	local out = {}
+	if #names > 0 then
+		local parts = {}
+		for _, tag in ipairs(names) do
+			if #parts > 0 then table.insert(parts, " ") end
+			table.insert(parts, link(tag_pages, tag, "#" .. tag))
+			table.insert(parts, " (" .. counts[tag] .. ")")
+		end
+		table.insert(out, nml.element("paragraph", parts))
+	end
+	local function list(node)
+		table.sort(node.names)
+		local items = {}
+		for _, name in ipairs(node.names) do
+			local child = node.children[name]
+			local item = { link(category_pages, child.path, name), " (" .. child.count .. ")" }
+			if #child.names > 0 then table.insert(item, list(child)) end
+			table.insert(items, nml.element("list_item", item))
+		end
+		return nml.element("list", items)
+	end
+	if #tree.names > 0 then table.insert(out, list(tree)) end
+	return block("wiki-index", out)
+end
+
+for name, doc in pairs({
+	tags = "The page's **tags and categories**, each a link to its page.",
+	pages = "The **pages of the tag or category** this page is the page of, and a category's "
+		.. "subcategories.",
+	index = "Every **tag** with how many pages have it, and the **tree of categories**.",
+}) do
+	nml.rule {
+		name = "wiki-" .. name,
+		atoms = { nml.line_start, nml.capture("command", ":wiki-" .. name, "keyword"), nml.line_end },
+		handler = function(m, out)
+			out:add(nml.defer("std.wiki", name))
+		end,
+		doc = doc,
+		snippet = ":wiki-" .. name,
+	}
+end
+```

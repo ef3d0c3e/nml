@@ -153,7 +153,10 @@ pub(crate) fn pages(root: &Path, json: bool) -> ExitCode {
 			TagKind::Category => categories.push(name),
 		}
 	}
-	let pages = units.into_iter().filter(|unit| unit.role == Role::Page);
+	// Not the pages the build makes for tags and categories.
+	let generated = format!("{}/", nml_workspace::wiki::GENERATED_DIR);
+	let pages = (units.into_iter())
+		.filter(|unit| unit.role == Role::Page && !unit.path.starts_with(&generated));
 	let mut out = std::io::stdout().lock();
 	if json {
 		let pages: Vec<_> = pages

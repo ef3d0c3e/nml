@@ -24,3 +24,8 @@ root = "template"
 [run.python]
 command = ["python3", "{file}"]
 extension = "py"
+
+# The pages of tags and categories, if pages have some, with the sidebar.
+[wiki]
+imports = ["std.nav", "docs.page"]
+include = "/template/sidebar"

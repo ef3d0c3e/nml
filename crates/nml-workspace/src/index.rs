@@ -888,6 +888,25 @@ impl Index {
 		Ok(tasks)
 	}
 
+	/// The units that export the variable `name`, by path, with its value as written.
+	pub fn variable_values(&self, name: &str) -> Result<Vec<(String, String)>> {
+		let mut statement = self.connection.prepare(
+			"SELECT units.path, exports.properties FROM exports
+			JOIN units ON units.id = exports.unit
+			WHERE exports.name = ?1 AND exports.kind = 'variable' ORDER BY units.path",
+		)?;
+		let mut values = Vec::new();
+		let mut rows = statement.query([name])?;
+		while let Some(row) = rows.next()? {
+			let properties: String = row.get(1)?;
+			let properties: Json = serde_json::from_str(&properties)
+				.map_err(|e| corrupt(format!("export properties: {e}")))?;
+			let value = properties["value"].as_str().unwrap_or_default().to_string();
+			values.push((row.get(0)?, value));
+		}
+		Ok(values)
+	}
+
 	/// The tags and categories of every page: its path, the kind, and the name, by path
 	/// then tags before categories, in the order the page gives them.
 	pub fn tags(&self) -> Result<Vec<(String, TagKind, String)>> {

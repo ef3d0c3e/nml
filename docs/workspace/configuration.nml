@@ -137,6 +137,26 @@ The `[spell]` section sets how prose is checked: see [[spelling#]].
 
 `[spell.grammalecte]` sets how [[spelling#grammalecte|Grammalecte]] runs.
 
+## Wiki {#wiki}
+
+The `[wiki]` section configures the pages the build makes for [[std#wiki-pages|tags and categories]].
+
+| Key | Default | |
+|:----|:--------|:-|
+| `generate` | `true` | Whether the build makes them. |
+| `tags` | `"tags"` | Where the pages of tags go, in the output directory. |
+| `categories` | `"categories"` | Where the pages of categories go. |
+| `imports` | `[]` | Modules the pages import, besides `std.wiki`. |
+| `include` | none | A file the pages include before their title, as `:include` takes it: the site's layout. |
+
+This documentation's pages include its sidebar:
+
+```
+[wiki]
+imports = ["std.nav", "docs.page"]
+include = "/template/sidebar"
+```
+
 ## When it changes
 
 A change of the configuration builds every page again: it can change any of them.
