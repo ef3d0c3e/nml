@@ -46,7 +46,8 @@ pub struct Options<'a> {
 	pub width: usize,
 	/// The size, in cells (columns, rows), an image element is drawn at, if it can be:
 	/// images, and rendered blocks (displayed math, graphs, …). Without one, the element shows
-	/// its text.
+	/// its text. Inline math is drawn in its line, one row high: its size is the columns it
+	/// takes at that height, and its rows are not used.
 	pub image: ImageSize<'a>,
 }
 
@@ -226,6 +227,15 @@ impl Writer<'_> {
 			let end = text.len();
 			if start == end {
 				continue;
+			}
+			if let Some(element) = segment.style.image {
+				self.screen.images.push(Image {
+					element,
+					line: number,
+					col: text[..start].width(),
+					width: segment.text.width(),
+					height: 1,
+				});
 			}
 			for &group in &segment.style.groups {
 				match open.get(group) {
@@ -473,7 +483,15 @@ impl Writer<'_> {
 			}
 			ElementKind::Rendered { block: true, .. } => out.push(Item::Image(id)),
 			ElementKind::Rendered { source, .. } => {
-				out.push(verbatim(&source.replace('\n', " "), style.with("Math")));
+				let element = document.get(id);
+				match (self.options.image)(id, element) {
+					// Drawn over blanks that keep its place in the line.
+					Some((columns, _)) if columns >= 1 && columns <= self.available() => {
+						let style = style.with("Math").with_image(id);
+						out.push(verbatim(&" ".repeat(columns), style));
+					}
+					_ => out.push(verbatim(&source.replace('\n', " "), style.with("Math"))),
+				}
 			}
 			ElementKind::Raw {
 				content,

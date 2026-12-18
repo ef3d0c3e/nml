@@ -152,14 +152,19 @@ impl Server {
 		let max_height = params.max_height.unwrap_or(usize::MAX).max(1);
 		let size = |_, element: &nml_document::Element| {
 			let (_, width, height) = image_of(element)?;
-			let mut columns = (*width as f32 / cell.width).ceil().max(1.0) as usize;
-			let mut rows = (*height as f32 / cell.height).ceil().max(1.0) as usize;
-			if rows > max_height {
-				// Its proportions kept.
-				columns = (columns * max_height).div_ceil(rows).max(1);
-				rows = max_height;
+			if let nml_document::ElementKind::Rendered { block: false, .. } = element.kind {
+				// Inline math: in its line, one row high, its proportions kept.
+				let columns = *width as f32 * cell.height / (*height).max(1) as f32 / cell.width;
+				return Some((columns.ceil().max(1.0) as usize, 1));
 			}
-			Some((columns, rows))
+			// The editor draws it at this width, its proportions kept: the rows hold its height.
+			let ratio = *height as f32 * cell.width / (*width).max(1) as f32 / cell.height;
+			let rows_at = |columns: usize| (columns as f32 * ratio - 0.05).ceil().max(1.0) as usize;
+			let mut columns = (*width as f32 / cell.width).ceil().max(1.0) as usize;
+			if rows_at(columns) > max_height {
+				columns = ((max_height as f32 / ratio).floor() as usize).max(1);
+			}
+			Some((columns, rows_at(columns).min(max_height)))
 		};
 		let options = nml_term::Options {
 			width: params.width.clamp(*WIDTHS.start(), *WIDTHS.end()),

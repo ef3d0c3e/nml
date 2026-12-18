@@ -10,12 +10,20 @@ use unicode_width::UnicodeWidthStr;
 pub(crate) struct Style {
 	pub groups: Vec<&'static str>,
 	pub link: Option<Rc<str>>,
+	/// The image drawn over the text, one row high: inline math.
+	pub image: Option<nml_document::ElementId>,
 }
 
 impl Style {
 	pub fn with(&self, group: &'static str) -> Style {
 		let mut style = self.clone();
 		style.groups.push(group);
+		style
+	}
+
+	pub fn with_image(&self, image: nml_document::ElementId) -> Style {
+		let mut style = self.clone();
+		style.image = Some(image);
 		style
 	}
 
@@ -196,6 +204,8 @@ fn shared(before: Option<&Style>, after: Option<&Style>) -> Style {
 		link: (before.link == after.link)
 			.then(|| before.link.clone())
 			.flatten(),
+		// A blank is not part of an image.
+		image: None,
 	}
 }
 

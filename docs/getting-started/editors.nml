@@ -37,7 +37,7 @@ The [nml-nvim](https://github.com/ef3d0c3e/nml-nvim) plugin registers the server
 
 In a terminal with the kitty graphics protocol (kitty, Ghostty, WezTerm), and Neovim 0.13, it draws images under the element that shows them: math, LaTeX, Graphviz, Typst and the page's images, with inline math under the cursor's line. `:NmlImages` turns them off and on.
 
-`:NmlPreview` shows the page beside the buffer, laid out as text: headings, lists, tables, quotes and callouts are drawn, code is highlighted, and with images, math, renders and the page's images are drawn too. It follows the buffer as you type, and the cursor; `:NmlPreview browser` opens the page in the browser instead.
+`:NmlPreview` shows the page beside the buffer, laid out as text: headings, lists, tables, quotes and callouts are drawn, code is highlighted, and with images, math (inline math in its line), LaTeX, graphs and the page's images are drawn too. It follows the buffer as you type, and the cursor; `:NmlPreview browser` opens the page in the browser instead.
 
 It adds `:NmlAgenda`, `:NmlImages`, `:NmlSymbols`, `:NmlPromote`, `:NmlDemote`, `:NmlMoveUp`, `:NmlMoveDown`, `:NmlAlignTable`, `:NmlRun`, `:NmlRunOutput` and `:NmlTangle`, and folds with the server's ranges. Concealing needs `conceallevel` set to 2; the line under the cursor is always shown as written. The plugin's README lists its options.
 
@@ -71,7 +71,7 @@ An editor can show the page itself with the `nml/preview` request. It takes the 
 
  * `title`, and the `lines` of text;
  * `highlights`, each `[line, start, end, group]`, where `group` names what the text is: `Heading1`, `Bold`, `Link`, `Code`, `Quote`, `CalloutNote`, `TableBorder`, …;
- * `images`, each with its first `line`, its display column `col`, its `width` and `height` in cells and the `path` of its PNG, drawn over the blank lines kept for it;
+ * `images`, each with its first `line`, its display column `col`, its `width` and `height` in cells and the `path` of its PNG, drawn over the blanks kept for it: lines of their own, or for inline math, columns of its line, one row high. Drawn at its width, with its proportions kept, it fits its rows;
  * `blocks`, each `[line, source line]`: where the blocks that start on a line of the source are shown, to follow the cursor;
  * `links`, each `[line, start, end, target]`, and `code`, each block's `language`, first `line` and the `columns` its lines start at, for the editor to highlight.
 

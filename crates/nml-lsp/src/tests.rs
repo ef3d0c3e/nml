@@ -3086,7 +3086,8 @@ fn preview_lays_pages_out() {
 	assert_eq!(text["images"], serde_json::json!([]));
 	let small = screen_with(serde_json::json!({ "maxHeight": 1 }));
 	let image = &small["images"][0];
-	assert_eq!((&image["width"], &image["height"]), (&2.into(), &1.into()));
+	// 10 by 7 pixels: two columns would make it taller than the row.
+	assert_eq!((&image["width"], &image["height"]), (&1.into(), &1.into()));
 	// The heading's block is on the first line of the source, the paragraph's on the second.
 	let blocks = screen["blocks"].as_array().unwrap();
 	assert!(blocks.contains(&serde_json::json!([0, 0])), "{blocks:?}");

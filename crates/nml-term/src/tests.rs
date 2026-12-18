@@ -209,3 +209,26 @@ fn sidebars_are_left_out() {
 		["text"]
 	);
 }
+
+#[test]
+fn inline_math_in_its_line() {
+	let text = "Euler: $e^{i\\pi} + 1 = 0$ and $x$, wrapped.";
+	assert_eq!(
+		lines(text, 80),
+		["Euler: e^{i\\pi} + 1 = 0 and x, wrapped."]
+	);
+	let screen = screen_with(text, 20, &|_, element| {
+		matches!(element.kind, ElementKind::Rendered { block: false, .. }).then_some((6, 1))
+	});
+	// Blanks keep each formula's place; the second goes to the next line with its word.
+	assert_eq!(screen.lines, ["Euler:        and", "      , wrapped."]);
+	let places: Vec<_> = (screen.images.iter())
+		.map(|image| (image.line, image.col, image.width, image.height))
+		.collect();
+	assert_eq!(places, [(0, 7, 6, 1), (1, 0, 6, 1)]);
+
+	// Wider than a line: its source.
+	let screen = screen_with("$x$", 10, &|_, _| Some((20, 1)));
+	assert_eq!(screen.lines, ["x"]);
+	assert!(screen.images.is_empty());
+}
