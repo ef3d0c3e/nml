@@ -213,6 +213,8 @@ fn serves_the_search() {
 	assert!(index.contains("Welcome."), "{index}");
 	let (_, page) = get(&server, "/");
 	assert!(page.contains("src=\"nml-search.js\""), "{page}");
+	// The graph is off.
+	assert_eq!(get(&server, "/nml-graph.json").0, 404);
 }
 
 /// The default stylesheet, as the build writes it.

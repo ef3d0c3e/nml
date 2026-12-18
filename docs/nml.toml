@@ -8,6 +8,8 @@ language = "en"
 stylesheets = ["docs.css"]
 # A search box in the sidebar, `/` to focus it.
 search = true
+# The graph of the pages, drawn in `workspace/configuration.nml`.
+graph = true
 static = "static"
 
 [render.tex.main]

@@ -32,6 +32,7 @@ The `[html]` section configures the pages around the content.
 | `icon` | none | The URL of the pages' icon. |
 | `default_style` | `true` | Whether pages link `nml.css`, the default style. |
 | `search` | `false` | Whether pages can be searched: see [[search]]. |
+| `graph` | `false` | Whether pages can draw the graph of the pages: see [[graph]]. |
 | `code_theme` | `"InspiredGitHub"` | The colors of highlighted code. |
 | `code_theme_dark` | `"base16-ocean.dark"` | The colors of highlighted code in a dark color scheme. |
 | `static` | none | A directory whose files are copied as they are to the output directory, at the same paths. |
@@ -52,6 +53,27 @@ Every element with the class `nml-search` becomes a search box; `/` focuses the 
 ````
 
 `nml serve` and the editors' preview search the pages as they were last saved. [[cli#search|`nml search`]] searches the same text from the command line.
+
+### Graph {#graph}
+
+With `graph = true`, the build writes the pages and the [[references#|references]] between them to `nml-graph.json`, and a script, `nml-graph.js`, that every page loads to draw them. Every element with the class `nml-graph` becomes a drawing of the whole graph; with `data-local`, of the pages linked to the page or from it, and with `data-depth="2"`, of those linked to them too:
+
+````
+:raw
+```
+<div class="nml-graph"></div>
+<div class="nml-graph" data-local data-depth="2"></div>
+```
+````
+
+A page links to itself, and hovering it shows its links. Pages are coloured by the first part of their first [[variables#tags|category]], and a list shows only the pages with a tag. The wheel zooms, and dragging moves the view. [[cli#graph|`nml graph`]] gives the same graph to other programs.
+
+The pages of this documentation:
+
+:raw
+```
+<div class="nml-graph"></div>
+```
 
 ## Renderers {#render}
 

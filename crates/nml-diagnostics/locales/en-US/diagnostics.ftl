@@ -98,7 +98,7 @@ diagnostic-config-error = invalid configuration: { $message }
 diagnostic-invalid-glob = invalid pattern `{ $pattern }`: { $message }
 diagnostic-invalid-module-name = `{ $name }` is not a valid module name: it must be a single word
 diagnostic-output-conflict = `{ $output }` is also the output of `{ $other }`: set `nml.output` to write one of them elsewhere
-diagnostic-reserved-static-file = `{ $path }` in the static directory would replace a file of the build: `assets/`, `nml.css`, `nml-code.css`, `nml-search.js` and `nml-search.json` are the build's
+diagnostic-reserved-static-file = `{ $path }` in the static directory would replace a file of the build: `assets/`, `nml.css`, `nml-code.css`, `nml-search.js`, `nml-search.json`, `nml-graph.js` and `nml-graph.json` are the build's
 diagnostic-missing-static-directory = the static directory `{ $path }` does not exist
 diagnostic-unknown-runner = `{ $runner }` is not a runner of nml.toml: declare it in `[run.{ $runner }]`{ $runners ->
     [none] {""}

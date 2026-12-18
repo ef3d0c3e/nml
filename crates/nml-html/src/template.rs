@@ -50,6 +50,13 @@ pub const SEARCH_SCRIPT_CONTENT: &str = include_str!("../nml-search.js");
 /// The index of the pages' text that [`SEARCH_SCRIPT`] searches, in the output directory.
 pub const SEARCH_INDEX: &str = "nml-search.json";
 
+/// The script that draws the graph of the pages, in the output directory.
+pub const GRAPH_SCRIPT: &str = "nml-graph.js";
+/// The content of [`GRAPH_SCRIPT`].
+pub const GRAPH_SCRIPT_CONTENT: &str = include_str!("../nml-graph.js");
+/// The pages and their links, that [`GRAPH_SCRIPT`] draws, in the output directory.
+pub const GRAPH_DATA: &str = "nml-graph.json";
+
 /// The content of [`DEFAULT_STYLESHEET`].
 pub const DEFAULT_STYLE: &str = include_str!("../nml.css");
 
@@ -69,7 +76,8 @@ pub struct PageOptions {
 	/// source, `data-nml-at="<byte offset>"`, for a preview to follow the editor. Blocks
 	/// from other files (included) carry none.
 	pub source_offsets: bool,
-	/// The scripts of the build the page loads, [`SEARCH_SCRIPT`], from the output directory.
+	/// The scripts of the build the page loads, [`SEARCH_SCRIPT`] and [`GRAPH_SCRIPT`], from
+	/// the output directory.
 	pub scripts: Vec<&'static str>,
 	/// The URL of the output directory, relative to the page: `../`, or empty. The scripts
 	/// get it as `data-root`.

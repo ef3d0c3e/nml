@@ -128,6 +128,9 @@ pub struct HtmlConfig {
 	/// Whether pages can be searched: the build writes an index of their text and the
 	/// script that searches it, which pages load.
 	pub search: bool,
+	/// Whether pages can show the graph of the pages: the build writes the pages and their
+	/// links, and the script that draws them, which pages load.
+	pub graph: bool,
 	/// The theme of highlighted code, one of syntect's built-in themes.
 	pub code_theme: String,
 	/// The theme of highlighted code in the dark color scheme.
@@ -213,6 +216,8 @@ struct RawHtml {
 	default_style: Option<bool>,
 	#[serde(default)]
 	search: bool,
+	#[serde(default)]
+	graph: bool,
 	code_theme: Option<Spanned<String>>,
 	code_theme_dark: Option<Spanned<String>>,
 	#[serde(rename = "static")]
@@ -339,6 +344,7 @@ impl Config {
 			icon: raw.html.icon,
 			default_style: raw.html.default_style.unwrap_or(true),
 			search: raw.html.search,
+			graph: raw.html.graph,
 			code_theme,
 			code_theme_dark,
 			static_range: (raw.html.static_dir.as_ref()).map_or(0..0, Spanned::span),

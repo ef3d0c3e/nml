@@ -2626,3 +2626,51 @@ fn graph_of_pages() {
 		"{dot}"
 	);
 }
+
+#[test]
+fn graph_in_the_output() {
+	let workspace = Workspace::new(
+		"web-graph",
+		&[
+			("nml.toml", "[html]\ngraph = true\nsearch = true\n"),
+			("index.nml", "# Home\nSee [[guide#]].\n"),
+			("docs/guide.nml", ":export wiki.tags = start\n# Guide\n"),
+		],
+	);
+	let report = workspace.build();
+	assert_diagnostics!(report.diagnostics, []);
+	assert_eq!(
+		workspace.output("nml-graph.js"),
+		nml_html::GRAPH_SCRIPT_CONTENT
+	);
+	// Both scripts, from the output directory.
+	assert!(workspace.output("docs/guide.html").contains(
+		"<script src=\"../nml-search.js\" data-root=\"../\" defer></script>\n\
+		<script src=\"../nml-graph.js\" data-root=\"../\" defer></script>\n"
+	));
+	let graph: serde_json::Value =
+		serde_json::from_str(&workspace.output("nml-graph.json")).unwrap();
+	assert_eq!(
+		graph["edges"],
+		serde_json::json!([{ "from": 1, "to": 0, "count": 1 }])
+	);
+	assert_eq!(graph["nodes"][0]["url"], "docs/guide.html");
+	assert_eq!(graph["nodes"][0]["tags"], serde_json::json!(["start"]));
+
+	// A new link: the data follows.
+	workspace.write(
+		"docs/guide.nml",
+		":export wiki.tags = start\n# Guide\nHome: [[index#]].\n",
+	);
+	workspace.build();
+	let graph: serde_json::Value =
+		serde_json::from_str(&workspace.output("nml-graph.json")).unwrap();
+	assert_eq!(graph["edges"].as_array().unwrap().len(), 2);
+
+	// Off: deleted, and not loaded.
+	workspace.write("nml.toml", "[html]\nsearch = true\n");
+	workspace.build();
+	assert!(!workspace.0.join("public/nml-graph.js").exists());
+	assert!(!workspace.0.join("public/nml-graph.json").exists());
+	assert!(!workspace.output("index.html").contains("nml-graph"));
+}

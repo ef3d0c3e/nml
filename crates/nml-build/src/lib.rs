@@ -545,6 +545,8 @@ impl Builder {
 				|| output == nml_html::DEFAULT_STYLESHEET
 				|| output == nml_html::SEARCH_SCRIPT
 				|| output == nml_html::SEARCH_INDEX
+				|| output == nml_html::GRAPH_SCRIPT
+				|| output == nml_html::GRAPH_DATA
 				|| output.starts_with(&format!("{}/", nml_lang::ASSETS_DIR));
 			if reserved {
 				let kind = DiagnosticKind::ReservedStaticFile { path: output };
@@ -747,8 +749,8 @@ impl Builder {
 		self.write_if_changed(nml_html::DEFAULT_STYLESHEET, nml_html::DEFAULT_STYLE)
 	}
 
-	/// Writes the scripts of the build and their data, those the configuration has, and
-	/// deletes the others.
+	/// Writes the scripts of the search and the graph and their data, those the
+	/// configuration has, and deletes the others.
 	fn write_site_files(&self) -> Result<(), BuildError> {
 		if !self.write || self.single_file {
 			return Ok(());
@@ -1548,15 +1550,24 @@ pub(crate) struct SiteFiles {
 	pub make: fn(&Index) -> Result<String, BuildError>,
 }
 
-/// The search, and whether the configuration has it.
-pub(crate) fn site_files(config: &Config) -> [SiteFiles; 1] {
-	[SiteFiles {
-		enabled: config.html.search,
-		script: nml_html::SEARCH_SCRIPT,
-		content: nml_html::SEARCH_SCRIPT_CONTENT,
-		data: nml_html::SEARCH_INDEX,
-		make: search_index,
-	}]
+/// The search and the graph, and whether the configuration has them.
+pub(crate) fn site_files(config: &Config) -> [SiteFiles; 2] {
+	[
+		SiteFiles {
+			enabled: config.html.search,
+			script: nml_html::SEARCH_SCRIPT,
+			content: nml_html::SEARCH_SCRIPT_CONTENT,
+			data: nml_html::SEARCH_INDEX,
+			make: search_index,
+		},
+		SiteFiles {
+			enabled: config.html.graph,
+			script: nml_html::GRAPH_SCRIPT,
+			content: nml_html::GRAPH_SCRIPT_CONTENT,
+			data: nml_html::GRAPH_DATA,
+			make: |index| Ok(serde_json::to_string(&graph(index)?).unwrap_or_default()),
+		},
+	]
 }
 
 /// The index [`nml_html::SEARCH_SCRIPT`] searches: the pages, `{ url, title }`, and their
