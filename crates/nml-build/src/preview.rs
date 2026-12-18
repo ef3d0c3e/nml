@@ -177,6 +177,14 @@ impl Preview {
 		if url == nml_html::DEFAULT_STYLESHEET && html.default_style {
 			return Ok(Some(file(&url, nml_html::DEFAULT_STYLE.into())));
 		}
+		for files in crate::site_files(&self.config) {
+			if files.enabled && url == files.script {
+				return Ok(Some(file(&url, files.content.into())));
+			}
+			if files.enabled && url == files.data {
+				return Ok(Some(file(&url, (files.make)(&self.index)?.into_bytes())));
+			}
+		}
 		if url == nml_html::CODE_STYLESHEET {
 			let css =
 				nml_render::stylesheet(&html.code_theme, &html.code_theme_dark).unwrap_or_default();

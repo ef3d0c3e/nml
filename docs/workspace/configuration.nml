@@ -31,11 +31,27 @@ The `[html]` section configures the pages around the content.
 | `stylesheets` | `[]` | Stylesheets every page links to, after the default one. A relative URL is relative to the output directory. |
 | `icon` | none | The URL of the pages' icon. |
 | `default_style` | `true` | Whether pages link `nml.css`, the default style. |
+| `search` | `false` | Whether pages can be searched: see [[search]]. |
 | `code_theme` | `"InspiredGitHub"` | The colors of highlighted code. |
 | `code_theme_dark` | `"base16-ocean.dark"` | The colors of highlighted code in a dark color scheme. |
 | `static` | none | A directory whose files are copied as they are to the output directory, at the same paths. |
 
 See [[style#]].
+
+### Search {#search}
+
+With `search = true`, the build writes the text of every page to `nml-search.json`, and a script, `nml-search.js`, that every page loads to search it in the browser, with no server. A section matches if each word typed starts one of its words, in its text, its heading or its page's title; headings, then page titles, weigh more, and case and accents do not count.
+
+Every element with the class `nml-search` becomes a search box; `/` focuses the first. A page without one opens a search dialog on `/`. This documentation has one in its sidebar:
+
+````
+:raw
+```
+<div class="nml-search"></div>
+```
+````
+
+`nml serve` and the editors' preview search the pages as they were last saved. [[cli#search|`nml search`]] searches the same text from the command line.
 
 ## Renderers {#render}
 

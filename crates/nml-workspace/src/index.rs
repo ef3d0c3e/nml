@@ -991,6 +991,34 @@ impl Index {
 		Ok(hits)
 	}
 
+	/// The sections of every page, by page path then in order: the page's path, title and
+	/// output, and the section.
+	pub fn all_sections(&self) -> Result<Vec<(String, String, String, StoredSection)>> {
+		let mut statement = self.connection.prepare(
+			"SELECT units.path, units.title, units.output, sections.title, anchor, text,
+			sections.path, line
+			FROM sections JOIN units ON units.id = sections.unit
+			ORDER BY units.path, position",
+		)?;
+		let sections = statement
+			.query_map([], |row| {
+				Ok((
+					row.get(0)?,
+					row.get(1)?,
+					row.get(2)?,
+					StoredSection {
+						title: row.get(3)?,
+						anchor: row.get(4)?,
+						text: row.get(5)?,
+						path: row.get(6)?,
+						line: row.get::<_, i64>(7)? as usize,
+					},
+				))
+			})?
+			.collect::<rusqlite::Result<_>>()?;
+		Ok(sections)
+	}
+
 	/// The sections of a unit, in order.
 	pub fn sections(&self, unit: i64) -> Result<Vec<StoredSection>> {
 		let mut statement = self.connection.prepare(

@@ -594,6 +594,8 @@ fn source_offsets() {
 	let document = &compiled.unit.document;
 	let options = PageOptions {
 		source_offsets: true,
+		scripts: Vec::new(),
+		root: String::new(),
 		..PageOptions::default()
 	};
 	let template = compile(document, &options);

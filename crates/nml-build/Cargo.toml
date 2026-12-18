@@ -16,6 +16,7 @@ nml-diagnostics.workspace = true
 nml-lang.workspace = true
 nml-lua.workspace = true
 nml-workspace.workspace = true
+serde_json.workspace = true
 nml-html.workspace = true
 
 [lints]

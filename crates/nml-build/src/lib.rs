@@ -494,6 +494,7 @@ impl Builder {
 		self.sync_assets()?;
 		self.sync_static(&statics)?;
 		self.write_default_stylesheet()?;
+		self.write_site_files()?;
 		self.write_code_stylesheet()
 	}
 
@@ -537,6 +538,8 @@ impl Builder {
 			};
 			let reserved = output == nml_html::CODE_STYLESHEET
 				|| output == nml_html::DEFAULT_STYLESHEET
+				|| output == nml_html::SEARCH_SCRIPT
+				|| output == nml_html::SEARCH_INDEX
 				|| output.starts_with(&format!("{}/", nml_lang::ASSETS_DIR));
 			if reserved {
 				let kind = DiagnosticKind::ReservedStaticFile { path: output };
@@ -737,6 +740,25 @@ impl Builder {
 			return Ok(());
 		}
 		self.write_if_changed(nml_html::DEFAULT_STYLESHEET, nml_html::DEFAULT_STYLE)
+	}
+
+	/// Writes the scripts of the build and their data, those the configuration has, and
+	/// deletes the others.
+	fn write_site_files(&self) -> Result<(), BuildError> {
+		if !self.write || self.single_file {
+			return Ok(());
+		}
+		for files in site_files(&self.config) {
+			if files.enabled {
+				self.write_if_changed(files.script, files.content)?;
+				self.write_if_changed(files.data, &(files.make)(&self.index)?)?;
+			} else {
+				// The names are reserved: the files are the build's.
+				self.delete_file(files.script)?;
+				self.delete_file(files.data)?;
+			}
+		}
+		Ok(())
 	}
 
 	/// Writes `content` to `output` in the output directory, unless it is there already.
@@ -1496,7 +1518,62 @@ fn page_options(
 		icon: (config.html.icon.as_ref()).map(|url| site_url(output, url)),
 		rendered,
 		source_offsets: false,
+		scripts: site_files(config)
+			.into_iter()
+			.filter(|file| file.enabled)
+			.map(|file| file.script)
+			.collect(),
+		root: {
+			let script = nml_lang::relative_output_url(output, nml_html::SEARCH_SCRIPT);
+			script
+				.strip_suffix(nml_html::SEARCH_SCRIPT)
+				.unwrap_or_default()
+				.to_string()
+		},
 	}
+}
+
+/// A script of the build that pages load, and the data it reads, in the output directory.
+pub(crate) struct SiteFiles {
+	pub enabled: bool,
+	pub script: &'static str,
+	pub content: &'static str,
+	pub data: &'static str,
+	/// Makes the data from the index.
+	pub make: fn(&Index) -> Result<String, BuildError>,
+}
+
+/// The search, and whether the configuration has it.
+pub(crate) fn site_files(config: &Config) -> [SiteFiles; 1] {
+	[SiteFiles {
+		enabled: config.html.search,
+		script: nml_html::SEARCH_SCRIPT,
+		content: nml_html::SEARCH_SCRIPT_CONTENT,
+		data: nml_html::SEARCH_INDEX,
+		make: search_index,
+	}]
+}
+
+/// The index [`nml_html::SEARCH_SCRIPT`] searches: the pages, `{ url, title }`, and their
+/// sections, `[page, heading, anchor, text]`, where `page` is the page's position in the
+/// list and `anchor` is `null` before the first heading.
+pub fn search_index(index: &Index) -> Result<String, BuildError> {
+	let mut pages: Vec<serde_json::Value> = Vec::new();
+	let mut sections = Vec::new();
+	let mut last: Option<String> = None;
+	for (path, title, output, section) in index.all_sections()? {
+		if last.as_ref() != Some(&path) {
+			pages.push(serde_json::json!({ "url": output, "title": title }));
+			last = Some(path);
+		}
+		sections.push(serde_json::json!([
+			pages.len() - 1,
+			section.title,
+			section.anchor,
+			section.text,
+		]));
+	}
+	Ok(serde_json::json!({ "pages": pages, "sections": sections }).to_string())
 }
 
 /// What renders an element (math, a graph, …), and the key of its output in the cache.

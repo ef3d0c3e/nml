@@ -125,6 +125,9 @@ pub struct HtmlConfig {
 	pub icon: Option<String>,
 	/// Whether pages link the default stylesheet, `nml.css`.
 	pub default_style: bool,
+	/// Whether pages can be searched: the build writes an index of their text and the
+	/// script that searches it, which pages load.
+	pub search: bool,
 	/// The theme of highlighted code, one of syntect's built-in themes.
 	pub code_theme: String,
 	/// The theme of highlighted code in the dark color scheme.
@@ -208,6 +211,8 @@ struct RawHtml {
 	stylesheets: Vec<String>,
 	icon: Option<String>,
 	default_style: Option<bool>,
+	#[serde(default)]
+	search: bool,
 	code_theme: Option<Spanned<String>>,
 	code_theme_dark: Option<Spanned<String>>,
 	#[serde(rename = "static")]
@@ -333,6 +338,7 @@ impl Config {
 			stylesheets: raw.html.stylesheets,
 			icon: raw.html.icon,
 			default_style: raw.html.default_style.unwrap_or(true),
+			search: raw.html.search,
 			code_theme,
 			code_theme_dark,
 			static_range: (raw.html.static_dir.as_ref()).map_or(0..0, Spanned::span),

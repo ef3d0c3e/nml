@@ -2523,3 +2523,65 @@ fn pages_are_searchable_by_section() {
 			.all(|hit| hit.unit == "guide.nml")
 	);
 }
+
+#[test]
+fn search_in_the_output() {
+	let workspace = Workspace::new(
+		"web-search",
+		&[
+			("nml.toml", "[html]\nsearch = true\n"),
+			("index.nml", "# Home\nWelcome.\n"),
+			(
+				"docs/guide.nml",
+				"Intro.\n\n# Guide\n## Incremental builds\nOnly changes.\n",
+			),
+		],
+	);
+	let report = workspace.build();
+	assert_diagnostics!(report.diagnostics, []);
+	assert_eq!(
+		workspace.output("nml-search.js"),
+		nml_html::SEARCH_SCRIPT_CONTENT
+	);
+	// Pages load the script from the output directory.
+	assert!(
+		workspace
+			.output("index.html")
+			.contains("<script src=\"nml-search.js\" data-root=\"\" defer></script>")
+	);
+	assert!(
+		workspace
+			.output("docs/guide.html")
+			.contains("<script src=\"../nml-search.js\" data-root=\"../\" defer></script>")
+	);
+	let index: serde_json::Value =
+		serde_json::from_str(&workspace.output("nml-search.json")).unwrap();
+	assert_eq!(
+		index,
+		serde_json::json!({
+			"pages": [
+				{ "url": "docs/guide.html", "title": "Guide" },
+				{ "url": "index.html", "title": "Home" },
+			],
+			"sections": [
+				[0, "", null, "Intro."],
+				[0, "Guide", "guide", ""],
+				[0, "Incremental builds", "incremental-builds", "Only changes."],
+				[1, "Home", "home", "Welcome."],
+			],
+		})
+	);
+
+	// A page changes: so does the index.
+	workspace.write("index.nml", "# Home\nHello.\n");
+	workspace.build();
+	assert!(workspace.output("nml-search.json").contains("Hello."));
+
+	// Off: the files are deleted, and pages do not load the script.
+	workspace.write("nml.toml", "");
+	let report = workspace.build();
+	assert_diagnostics!(report.diagnostics, []);
+	assert!(!workspace.0.join("public/nml-search.js").exists());
+	assert!(!workspace.0.join("public/nml-search.json").exists());
+	assert!(!workspace.output("index.html").contains("nml-search"));
+}

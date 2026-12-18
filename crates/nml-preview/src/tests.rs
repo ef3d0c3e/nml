@@ -193,6 +193,28 @@ fn serves_pages_with_the_script() {
 	assert_eq!((status, body.as_str()), (200, ""));
 }
 
+#[test]
+fn serves_the_search() {
+	let workspace = Workspace::new(
+		"search",
+		&[
+			("nml.toml", "[html]\nsearch = true\n"),
+			("index.nml", "# Home\nWelcome.\n"),
+		],
+	);
+	let server = PreviewServer::start(&workspace.0).unwrap();
+	let (status, script) = get(&server, "/nml-search.js");
+	assert_eq!(
+		(status, script.as_str()),
+		(200, include_str!("../../nml-html/nml-search.js"))
+	);
+	let (status, index) = get(&server, "/nml-search.json");
+	assert_eq!(status, 200);
+	assert!(index.contains("Welcome."), "{index}");
+	let (_, page) = get(&server, "/");
+	assert!(page.contains("src=\"nml-search.js\""), "{page}");
+}
+
 /// The default stylesheet, as the build writes it.
 fn nml_html_default_style() -> String {
 	let workspace = Workspace::new("style", &[("nml.toml", ""), ("a.nml", "a")]);

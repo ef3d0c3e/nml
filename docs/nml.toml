@@ -6,6 +6,8 @@ exclude = ["template/**"]
 [html]
 language = "en"
 stylesheets = ["docs.css"]
+# A search box in the sidebar, `/` to focus it.
+search = true
 static = "static"
 
 [render.tex.main]

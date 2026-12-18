@@ -43,6 +43,13 @@ pub const CODE_STYLESHEET: &str = "nml-code.css";
 /// configuration's stylesheets.
 pub const DEFAULT_STYLESHEET: &str = "nml.css";
 
+/// The script that searches the pages, in the output directory.
+pub const SEARCH_SCRIPT: &str = "nml-search.js";
+/// The content of [`SEARCH_SCRIPT`].
+pub const SEARCH_SCRIPT_CONTENT: &str = include_str!("../nml-search.js");
+/// The index of the pages' text that [`SEARCH_SCRIPT`] searches, in the output directory.
+pub const SEARCH_INDEX: &str = "nml-search.json";
+
 /// The content of [`DEFAULT_STYLESHEET`].
 pub const DEFAULT_STYLE: &str = include_str!("../nml.css");
 
@@ -62,6 +69,11 @@ pub struct PageOptions {
 	/// source, `data-nml-at="<byte offset>"`, for a preview to follow the editor. Blocks
 	/// from other files (included) carry none.
 	pub source_offsets: bool,
+	/// The scripts of the build the page loads, [`SEARCH_SCRIPT`], from the output directory.
+	pub scripts: Vec<&'static str>,
+	/// The URL of the output directory, relative to the page: `../`, or empty. The scripts
+	/// get it as `data-root`.
+	pub root: String,
 }
 
 /// Compiles a document into a full HTML page.
@@ -78,6 +90,14 @@ pub fn compile(document: &Document, options: &PageOptions) -> Template {
 	out.raw("<title>");
 	out.text(&options.title);
 	out.raw("</title>\n");
+	for script in &options.scripts {
+		out.raw("<script src=\"");
+		out.attribute(&options.root);
+		out.raw(script);
+		out.raw("\" data-root=\"");
+		out.attribute(&options.root);
+		out.raw("\" defer></script>\n");
+	}
 	for stylesheet in &options.stylesheets {
 		out.raw("<link rel=\"stylesheet\" href=\"");
 		out.attribute(stylesheet);
