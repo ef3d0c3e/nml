@@ -1,9 +1,14 @@
 //! The build pipeline shared by the CLI and the language server.
 
+mod graph;
 mod link;
 mod preview;
 mod tangle;
 
+pub use graph::Edge;
+pub use graph::Graph;
+pub use graph::Node;
+pub use graph::graph;
 pub use link::LinkError;
 pub use link::Target;
 pub use link::label;

@@ -187,3 +187,33 @@ pub(crate) fn pages(root: &Path, json: bool) -> ExitCode {
 	}
 	ExitCode::SUCCESS
 }
+
+/// Prints the graph of the pages: `from -> to` lines with how many references each edge
+/// stands for, Graphviz's language, or JSON.
+pub(crate) fn graph(root: &Path, dot: bool, json: bool) -> ExitCode {
+	let index = match index(root) {
+		Ok(index) => index,
+		Err(code) => return code,
+	};
+	let graph = match nml_build::graph(&index) {
+		Ok(graph) => graph,
+		Err(error) => {
+			eprintln!("error: {error}");
+			return ExitCode::FAILURE;
+		}
+	};
+	let mut out = std::io::stdout().lock();
+	let _ = if json {
+		writeln!(out, "{}", serde_json::to_string(&graph).unwrap_or_default())
+	} else if dot {
+		write!(out, "{}", graph.dot())
+	} else {
+		let mut result = Ok(());
+		for edge in &graph.edges {
+			let (from, to) = (&graph.nodes[edge.from].path, &graph.nodes[edge.to].path);
+			result = result.and(writeln!(out, "{from} -> {to}\t{}", edge.count));
+		}
+		result
+	};
+	ExitCode::SUCCESS
+}

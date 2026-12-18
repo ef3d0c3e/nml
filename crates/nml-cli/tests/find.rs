@@ -104,3 +104,31 @@ fn pages() {
 		})
 	);
 }
+
+#[test]
+fn graph() {
+	let workspace = Workspace::new(
+		"graph",
+		&[
+			("nml.toml", ""),
+			("a.nml", "# A\nSee [[b#]] and [[b#]].\n"),
+			("b.nml", "# B\n"),
+		],
+	);
+	let (ok, output) = workspace.run(&["graph"]);
+	assert!(ok);
+	assert_eq!(output, "a.nml -> b.nml\t2\n");
+	let (ok, output) = workspace.run(&["graph", "--json"]);
+	assert!(ok);
+	let graph: serde_json::Value = serde_json::from_str(&output).unwrap();
+	assert_eq!(
+		graph["edges"],
+		serde_json::json!([{ "from": 0, "to": 1, "count": 2 }])
+	);
+	assert_eq!(graph["nodes"][1]["title"], "B");
+	let (ok, output) = workspace.run(&["graph", "--dot"]);
+	assert!(ok);
+	assert!(output.starts_with("digraph pages {"), "{output}");
+	// One format at a time.
+	assert!(!workspace.run(&["graph", "--dot", "--json"]).0);
+}

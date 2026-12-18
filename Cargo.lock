@@ -3470,6 +3470,7 @@ dependencies = [
  "nml-source",
  "nml-workspace",
  "rayon",
+ "serde",
  "serde_json",
 ]
 

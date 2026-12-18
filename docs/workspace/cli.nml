@@ -73,6 +73,18 @@ nml pages [root] [--json]
 
 Lists the workspace's pages, a line each: the path, the title, the [[variables#tags|tags]] and the categories, separated by tabs. `--json` prints a list of `{ path, name, title, url, tags, categories }`, where `name` is the page's name in references. It updates the workspace's index first, without writing pages.
 
+## nml graph {#graph}
+
+```sh
+nml graph [root] [--dot | --json]
+```
+
+Prints the graph of the workspace's pages: which pages [[references#|refer]] to which, a line `from -> to` each, with how many references it stands for. References to the page itself, to libraries, and those that do not resolve are left out; those of included files count for the page that includes them. `--dot` prints it in Graphviz's language, each page a box with its title and a link to it; `--json` prints `{ nodes, edges }`, where a node is `{ path, title, url, tags, categories }` and an edge `{ from, to, count }`, `from` and `to` being positions in `nodes`. It updates the workspace's index first, without writing pages.
+
+```sh
+nml graph --dot | dot -Tsvg > graph.svg
+```
+
 ## nml spell {#spell}
 
 ```sh

@@ -78,6 +78,19 @@ enum Command {
 		#[arg(long)]
 		json: bool,
 	},
+	/// The pages and the references between them: a line `from -> to` each, or Graphviz or
+	/// JSON.
+	Graph {
+		/// The workspace root, which holds `nml.toml`.
+		#[arg(default_value = ".")]
+		root: PathBuf,
+		/// Print the graph in Graphviz's language.
+		#[arg(long, conflicts_with = "json")]
+		dot: bool,
+		/// Print the graph as JSON.
+		#[arg(long)]
+		json: bool,
+	},
 	/// Check the spelling and grammar of the workspace's pages, with the checker of
 	/// `[spell]`.
 	Spell {
@@ -120,6 +133,7 @@ fn main() -> ExitCode {
 			json,
 		} => find::search(&root, &query, limit, json),
 		Command::Pages { root, json } => find::pages(&root, json),
+		Command::Graph { root, dot, json } => find::graph(&root, dot, json),
 		Command::Agenda { root, all, days } => agenda::agenda(&root, all, days),
 		Command::Lsp => match nml_lsp::run_stdio() {
 			Ok(()) => ExitCode::SUCCESS,

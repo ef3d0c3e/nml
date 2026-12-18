@@ -2585,3 +2585,44 @@ fn search_in_the_output() {
 	assert!(!workspace.0.join("public/nml-search.json").exists());
 	assert!(!workspace.output("index.html").contains("nml-search"));
 }
+
+#[test]
+fn graph_of_pages() {
+	let workspace = Workspace::new(
+		"graph",
+		&[
+			("nml.toml", "exclude = [\"parts/**\"]\n"),
+			(
+				"a.nml",
+				":export wiki.tags = start\n# A {#top}\nSee [[b#]], [[b#detail]] and [[#detail]].\nAgain [[top]]. [[nowhere#]]\n:include parts/more\n",
+			),
+			("b.nml", "# B\n## Detail {#detail}\nBack to [[a#top]].\n"),
+			("c.nml", "# \"C\"\nAlone.\n"),
+			("parts/more.nml", "From a part: [[c#]].\n"),
+		],
+	);
+	let report = workspace.build();
+	// `nowhere` does not resolve: left out of the graph.
+	assert_diagnostics!(report.diagnostics, [3001]);
+	let index = Index::open(&workspace.0.join(".nml/index.db")).unwrap();
+	let graph = crate::graph(&index).unwrap();
+	let paths: Vec<_> = graph.nodes.iter().map(|node| node.path.as_str()).collect();
+	assert_eq!(paths, ["a.nml", "b.nml", "c.nml"]);
+	assert_eq!(graph.nodes[0].tags, ["start"]);
+	assert_eq!(graph.nodes[1].url, "b.html");
+	let edges: Vec<_> = (graph.edges.iter())
+		.map(|edge| (edge.from, edge.to, edge.count))
+		.collect();
+	// Three references from a to b, one to itself (left out), one from its included part.
+	assert_eq!(edges, [(0, 1, 3), (0, 2, 1), (1, 0, 1)]);
+
+	let dot = graph.dot();
+	assert!(
+		dot.contains("n2 [label=\"\\\"C\\\"\", tooltip=\"c.nml\", URL=\"c.html\"];"),
+		"{dot}"
+	);
+	assert!(
+		dot.contains("n0 -> n1 [penwidth=4];\n\tn0 -> n2;\n"),
+		"{dot}"
+	);
+}
