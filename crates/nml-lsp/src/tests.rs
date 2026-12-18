@@ -3403,3 +3403,64 @@ fn footnotes_conceal_as_their_number() {
 		]
 	);
 }
+
+#[test]
+fn search_finds_sections() {
+	let workspace = Workspace::new(
+		"search",
+		&[
+			("nml.toml", "exclude = [\"parts/**\"]\n"),
+			(
+				"guide.nml",
+				"# Guide\nIntro.\n\n## Incremental builds\nOnly what changed.\n:include parts/more\n",
+			),
+			("parts/more.nml", "\n## More\nChanged elsewhere.\n"),
+		],
+	);
+	let client = Client::start(Some(&workspace.0));
+	let guide = workspace.url("guide.nml");
+	// The build on save, before the request.
+	client.save(&guide);
+	let result = client.request(
+		search::SEARCH,
+		serde_json::json!({ "query": "chang", "markers": ["<", ">"] }),
+	);
+	let results: Vec<search::SearchResult> = serde_json::from_value(result).unwrap();
+	let mut found: Vec<_> = (results.iter())
+		.map(|result| {
+			(
+				result.uri.clone(),
+				result.line,
+				result.title.as_str(),
+				result.snippet.as_str(),
+			)
+		})
+		.collect();
+	found.sort();
+	assert_eq!(
+		found,
+		[
+			(
+				guide.to_string(),
+				3,
+				"Incremental builds",
+				"Only what <changed>."
+			),
+			(
+				workspace.url("parts/more.nml").to_string(),
+				1,
+				"More",
+				"<Changed> elsewhere."
+			),
+		]
+	);
+	let builds = results.iter().find(|result| result.line == 3).unwrap();
+	assert_eq!(builds.url, "guide.html#incremental-builds");
+	assert_eq!(
+		(builds.page.as_str(), builds.page_title.as_str()),
+		("guide.nml", "Guide")
+	);
+
+	let result = client.request(search::SEARCH, serde_json::json!({ "query": "nowhere" }));
+	assert_eq!(result, serde_json::json!([]));
+}

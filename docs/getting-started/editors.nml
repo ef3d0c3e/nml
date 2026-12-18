@@ -65,6 +65,8 @@ The `nml.preview` command starts the preview of a page, and returns its URL; nml
 
 The preview serves on `127.0.0.1` only. Without an editor, `nml serve` gives the same preview of saved files.
 
+The `nml/search` request searches the text of the workspace's pages, as [[cli#search|`nml search`]] does, for a picker. It takes the `query`, at most `limit` results (50 by default), and the `markers` put around matches in snippets, `["<", ">"]` for instance; none by default. It answers the matching sections, the best first, each with the `uri` and `line` where it starts, its `page` and `pageTitle`, the heading's `title` and `anchor`, its `url` in the output, and a `snippet`. It searches the pages as they were last saved.
+
 An editor can show the page itself with the `nml/preview` request. It takes the document, the `width` of the lines in columns, and for images, whether the editor draws them (`images`), the size of a `cell` in pixels (`{ width, height }`), the most rows an image takes (`maxHeight`), and the `color` and `em` of `textDocument/images`. It answers the page laid out as the browser preview links it:
 
  * `title`, and the `lines` of text;

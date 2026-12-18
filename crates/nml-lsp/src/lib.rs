@@ -16,6 +16,7 @@ mod navigate;
 mod proxy;
 mod runs;
 mod screen;
+mod search;
 mod semantic;
 mod spell;
 mod structure;
@@ -550,6 +551,10 @@ impl Server {
 			images::IMAGES => {
 				let params = serde_json::from_value(request.params)?;
 				Ok(serde_json::to_value(self.images(params)?)?)
+			}
+			search::SEARCH => {
+				let params = serde_json::from_value(request.params)?;
+				Ok(serde_json::to_value(self.search(params)?)?)
 			}
 			screen::PREVIEW => {
 				let params = serde_json::from_value(request.params)?;
