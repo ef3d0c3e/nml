@@ -179,6 +179,18 @@ pub fn compile(
 	path: &str,
 	resolver: Arc<dyn Resolver>,
 ) -> Compiled {
+	compile_with(language, source, path, resolver, |_| {})
+}
+
+/// [`compile`], and then `body` lowers more content after the source's: an app's view is
+/// elements built in Lua, lowered after an empty source.
+pub fn compile_with(
+	language: &Language,
+	source: Arc<Source>,
+	path: &str,
+	resolver: Arc<dyn Resolver>,
+	body: impl FnOnce(&mut Lower<'_, '_>),
+) -> Compiled {
 	let parsed = nml_grammar::parse(&language.rules, source.clone());
 	let mut lower = Lower {
 		base: language,
@@ -230,6 +242,8 @@ pub fn compile(
 		tree.extend_from_slice(&nodes[index..index + len]);
 		index += len;
 	}
+	lower.prologue = false;
+	body(&mut lower);
 	// Finishers may add more finishers.
 	while !lower.finishers.is_empty() {
 		for finisher in std::mem::take(&mut lower.finishers) {

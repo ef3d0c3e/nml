@@ -93,6 +93,16 @@ nml spell [--root <root>] [files...]
 
 Checks the spelling and grammar of the workspace's pages, or of the files given, with the checker of `[spell]`: see [[spelling#cli]]. It fails if the checker finds anything.
 
+## nml app {#app}
+
+```sh
+nml app [--root <root>] <name>
+```
+
+Runs an [[configuration#apps|app]] of the workspace in the foreground, as the language server runs it, until it calls `app.quit()`. It sees the workspace's pages as they are when it starts. What it prints, and its messages and errors, go to stderr. It is loaded again when one of its Lua files changes.
+
+What an app can do, and how to write one, is in [[apps#]].
+
 ## nml lsp {#lsp}
 
 ```sh

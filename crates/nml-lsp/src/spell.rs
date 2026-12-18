@@ -249,6 +249,7 @@ impl Server {
 		self.spell_diagnostics.clear();
 		self.spell_segments.clear();
 		self.start_spell();
+		self.start_apps();
 		let urls: Vec<Url> = self.analyses.keys().cloned().collect();
 		for url in urls {
 			self.check_spelling(&url);

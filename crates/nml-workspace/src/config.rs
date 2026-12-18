@@ -40,6 +40,10 @@ pub struct Config {
 	pub modules: Vec<Module>,
 	pub spell: SpellConfig,
 	pub wiki: WikiConfig,
+	/// The apps the language server runs, by name: `[apps]`. Each is the Lua file it starts
+	/// from, or a directory with an `init.lua`, relative to the workspace root. Apps are
+	/// trusted: their Lua has files, programs and native modules, which pages' Lua has not.
+	pub apps: std::collections::BTreeMap<String, PathBuf>,
 }
 
 /// The `[wiki]` section: the pages the build makes for tags and categories.
@@ -295,6 +299,8 @@ struct Raw {
 	spell: RawSpell,
 	#[serde(default)]
 	wiki: RawWiki,
+	#[serde(default)]
+	apps: std::collections::BTreeMap<String, PathBuf>,
 }
 
 #[derive(Deserialize)]
@@ -530,6 +536,7 @@ impl Config {
 					include: raw.wiki.include,
 				}
 			},
+			apps: raw.apps,
 		})
 	}
 

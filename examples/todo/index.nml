@@ -1,0 +1,4 @@
+# To-do
+
+This workspace runs an app, `todo` (in `app/`). Open a page of it in Neovim, then its view
+with `:NmlApp todo list`.

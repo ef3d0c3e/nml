@@ -1,0 +1,3 @@
+# An example app: a to-do list, in Neovim with `:NmlApp todo list`.
+[apps]
+todo = "app"

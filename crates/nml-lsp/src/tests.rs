@@ -3465,3 +3465,367 @@ fn search_finds_sections() {
 	let result = client.request(search::SEARCH, serde_json::json!({ "query": "nowhere" }));
 	assert_eq!(result, serde_json::json!([]));
 }
+
+#[test]
+fn runs_the_apps_of_the_workspace() {
+	let workspace = Workspace::new(
+		"apps",
+		&[
+			(
+				"nml.toml",
+				"[apps]\nhello = \"apps/hello\"\nbroken = \"apps/missing.lua\"\n",
+			),
+			(
+				"apps/hello/init.lua",
+				"print('starting')\napp.timer(1, function() app.notify('hello from ' .. app.name, 'warn') end)\n",
+			),
+		],
+	);
+	let client = Client::start(Some(&workspace.0));
+	let (mut shown, mut logged) = (Vec::new(), Vec::new());
+	while shown.len() < 2 || logged.is_empty() {
+		let Message::Notification(notification) = client.next(|_| true) else {
+			continue;
+		};
+		let message = notification.params["message"]
+			.as_str()
+			.unwrap_or_default()
+			.to_string();
+		match notification.method.as_str() {
+			"window/showMessage" => shown.push(message),
+			"window/logMessage" => logged.push(message),
+			_ => {}
+		}
+	}
+	shown.sort();
+	assert_eq!(shown[0], "[hello] hello from hello");
+	assert!(shown[1].starts_with("app broken ("), "{shown:?}");
+	assert_eq!(logged, ["[hello] starting"]);
+}
+
+#[test]
+fn apps_see_the_pages_and_their_changes() {
+	let workspace = Workspace::new(
+		"app-pages",
+		&[
+			("nml.toml", "[apps]\nmail = \"mail.lua\"\n"),
+			(
+				"accounts.nml",
+				":export mail.host = imap.example.com\n\n# Accounts\n",
+			),
+			(
+				"mail.lua",
+				"app.on_workspace(function() app.notify(app.page('accounts.nml').variables['mail.host']) end)\n",
+			),
+		],
+	);
+	let client = Client::start(Some(&workspace.0));
+	assert_eq!(client.shown_message(), "[mail] imap.example.com");
+	fs::write(
+		workspace.0.join("accounts.nml"),
+		":export mail.host = imap.other.org\n\n# Accounts\n",
+	)
+	.unwrap();
+	let url = Url::from_file_path(workspace.0.join("accounts.nml")).unwrap();
+	client.notify::<DidSaveTextDocument>(
+		serde_json::json!({ "textDocument": { "uri": url.as_str() } }),
+	);
+	assert_eq!(client.shown_message(), "[mail] imap.other.org");
+}
+
+#[test]
+fn views_of_apps() {
+	let workspace = Workspace::new(
+		"app-views",
+		&[
+			("nml.toml", "[apps]\nmail = \"mail.lua\"\n"),
+			(
+				"mail.lua",
+				r#"
+				local messages = { { uid = 1, from = "Ann", subject = "Hello" } }
+				app.view("inbox", function(args)
+					local items = {}
+					for _, m in ipairs(messages) do
+						table.insert(items, app.el.list_item { data = { uid = m.uid }, app.el.bold { m.from }, " ", m.subject })
+					end
+					return { app.el.heading { level = 1, args.folder }, app.el.list(items) }
+				end)
+				app.view("bad", function() return app.parse("[[") end)
+				app.notify("ready")
+				app.timer(300, function()
+					table.insert(messages, { uid = 2, from = "Bob", subject = "Hi" })
+					app.refresh("inbox")
+				end)
+				"#,
+			),
+		],
+	);
+	let client = Client::start(Some(&workspace.0));
+	assert_eq!(client.shown_message(), "[mail] ready");
+	assert_eq!(
+		client.request("nml/apps", serde_json::json!(null)),
+		serde_json::json!([{ "name": "mail", "views": ["bad", "inbox"], "running": true }])
+	);
+	let view = |client: &Client| {
+		client.request(
+			"nml/view",
+			serde_json::json!({ "uri": "nml-app://mail/inbox?folder=Work", "width": 40 }),
+		)
+	};
+	let screen = view(&client);
+	assert_eq!(screen["title"], "mail: inbox");
+	assert_eq!(
+		screen["lines"],
+		serde_json::json!(["1. Work", "━━━━━━━", "", "• Ann Hello"])
+	);
+	let end = "• Ann Hello".len();
+	assert_eq!(
+		screen["regions"],
+		serde_json::json!([{ "line": 3, "start": 0, "endLine": 3, "end": end, "data": { "uid": "1" } }])
+	);
+	assert_eq!(
+		client.notification("nml/viewChanged")["uri"],
+		"nml-app://mail/inbox"
+	);
+	assert_eq!(view(&client)["lines"][4], "• Bob Hi");
+	let error = client.request_error(
+		"nml/view",
+		serde_json::json!({ "uri": "nml-app://mail/nothing", "width": 40 }),
+	);
+	assert_eq!(error, "no view \"nothing\"");
+	let error = client.request_error(
+		"nml/view",
+		serde_json::json!({ "uri": "nml-app://other/inbox", "width": 40 }),
+	);
+	assert_eq!(error, "no app \"other\" is running");
+}
+
+#[test]
+fn actions_of_views() {
+	let workspace = Workspace::new(
+		"app-actions",
+		&[
+			("nml.toml", "[apps]\nmail = \"mail.lua\"\n"),
+			(
+				"mail.lua",
+				r#"
+				app.view("inbox", function() return app.el.list { app.el.list_item { data = { uid = 7 }, "Hello" } } end)
+				app.view("other", function() return "other" end)
+				app.action { name = "open", keys = "<CR>", view = "inbox", when = "uid", desc = "Read it",
+					run = function(ctx) app.open("message", { uid = ctx.data.uid, folder = ctx.args.folder }) end }
+				app.action { name = "fetch", keys = "F", run = function() app.notify("fetching") end }
+				app.notify("ready")
+				"#,
+			),
+		],
+	);
+	let client = Client::start(Some(&workspace.0));
+	assert_eq!(client.shown_message(), "[mail] ready");
+	let screen = client.request(
+		"nml/view",
+		serde_json::json!({ "uri": "nml-app://mail/inbox?folder=Work", "width": 40 }),
+	);
+	assert_eq!(
+		screen["actions"],
+		serde_json::json!([
+			{ "name": "open", "keys": ["<CR>"], "when": "uid", "description": "Read it" },
+			{ "name": "fetch", "keys": ["F"], "when": null, "description": null },
+		])
+	);
+	let other = client.request(
+		"nml/view",
+		serde_json::json!({ "uri": "nml-app://mail/other", "width": 40 }),
+	);
+	assert_eq!(other["actions"].as_array().unwrap().len(), 1);
+
+	let run = serde_json::json!({ "uri": "nml-app://mail/inbox?folder=Work", "name": "open", "data": { "uid": "7" } });
+	assert_eq!(client.request("nml/action", run), serde_json::Value::Null);
+	let open = client.notification("nml/open");
+	assert_eq!(open["uri"], "nml-app://mail/message?folder=Work&uid=7");
+	let nowhere = serde_json::json!({ "uri": "nml-app://mail/inbox", "name": "open" });
+	assert_eq!(
+		client.request_error("nml/action", nowhere),
+		"the action open does not apply here"
+	);
+	let fetch = serde_json::json!({ "uri": "nml-app://mail/other", "name": "fetch" });
+	client.request("nml/action", fetch);
+	assert_eq!(client.shown_message(), "[mail] fetching");
+}
+
+#[test]
+fn forms_of_views() {
+	let workspace = Workspace::new(
+		"app-forms",
+		&[
+			("nml.toml", "[apps]\nmail = \"mail.lua\"\n"),
+			(
+				"mail.lua",
+				r#"
+				app.form("compose", {
+					values = { to = "ann@example.com" },
+					fields = {
+						to = { label = "To", check = function(v) if not v:find("@") then return "not an address" end end,
+							complete = function(p) return { p .. "@example.com" } end },
+						body = { label = "Body", multiline = true },
+					},
+					on_submit = function(values) app.notify("sent: " .. values.body) end,
+				})
+				app.view("compose", function()
+					return { app.el.heading { level = 1, "New" }, app.field("compose", "to"), app.field("compose", "body") }
+				end)
+				app.notify("ready")
+				"#,
+			),
+		],
+	);
+	let client = Client::start(Some(&workspace.0));
+	assert_eq!(client.shown_message(), "[mail] ready");
+	let uri = "nml-app://mail/compose";
+	client.request(
+		"nml/field",
+		serde_json::json!({ "uri": uri, "form": "compose", "name": "body", "value": "Hello\nthere" }),
+	);
+	let screen = client.request("nml/view", serde_json::json!({ "uri": uri, "width": 40 }));
+	assert_eq!(
+		screen["lines"],
+		serde_json::json!([
+			"1. New",
+			"━━━━━━",
+			"",
+			"To: ann@example.com",
+			"",
+			"Body:",
+			"Hello",
+			"there"
+		])
+	);
+	assert_eq!(
+		screen["fields"],
+		serde_json::json!([
+			{ "form": "compose", "name": "to", "multiline": false, "line": 3, "start": 4, "endLine": 3, "end": 19 },
+			{ "form": "compose", "name": "body", "multiline": true, "line": 6, "start": 0, "endLine": 7, "end": 5 },
+		])
+	);
+	let answer = client.request(
+		"nml/field",
+		serde_json::json!({ "uri": uri, "form": "compose", "name": "to", "value": "ann" }),
+	);
+	assert_eq!(answer, serde_json::json!({ "message": "not an address" }));
+	let completions = client.request(
+		"nml/fieldComplete",
+		serde_json::json!({ "uri": uri, "form": "compose", "name": "to", "value": "bob" }),
+	);
+	assert_eq!(completions, serde_json::json!(["bob@example.com"]));
+	let submitted = client.request(
+		"nml/submit",
+		serde_json::json!({ "uri": uri, "form": "compose" }),
+	);
+	assert_eq!(
+		submitted,
+		serde_json::json!({ "message": "to: not an address" })
+	);
+	client.request(
+		"nml/field",
+		serde_json::json!({ "uri": uri, "form": "compose", "name": "to", "value": "bob@example.com" }),
+	);
+	let submitted = client.request(
+		"nml/submit",
+		serde_json::json!({ "uri": uri, "form": "compose" }),
+	);
+	assert_eq!(submitted, serde_json::json!({ "message": null }));
+	assert_eq!(client.shown_message(), "[mail] sent: Hello\nthere");
+}
+
+/// The example app in `examples/todo`, driven as an editor would.
+#[test]
+fn the_example_todo_app() {
+	let example = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/todo");
+	let read = |path: &str| fs::read_to_string(example.join(path)).unwrap();
+	let files = [
+		"nml.toml",
+		"index.nml",
+		"app/init.lua",
+		"app/store.lua",
+		"app/todos.sample.txt",
+	];
+	let contents: Vec<(&str, String)> = files.iter().map(|path| (*path, read(path))).collect();
+	let files: Vec<(&str, &str)> = contents
+		.iter()
+		.map(|(path, content)| (*path, content.as_str()))
+		.collect();
+	let workspace = Workspace::new("example-todo", &files);
+	let client = Client::start(Some(&workspace.0));
+	let uri = "nml-app://todo/list";
+	let view = |client: &Client| {
+		// The app may still be loading.
+		for _ in 0..100 {
+			let apps = client.request("nml/apps", serde_json::json!(null));
+			if apps[0]["views"] == serde_json::json!(["list"]) {
+				break;
+			}
+			std::thread::sleep(Duration::from_millis(20));
+		}
+		client.request("nml/view", serde_json::json!({ "uri": uri, "width": 40 }))
+	};
+	let screen = view(&client);
+	assert_eq!(
+		screen["lines"],
+		serde_json::json!([
+			"1. To-do",
+			"━━━━━━━━",
+			"",
+			"1 to do, 1 done",
+			"",
+			"• ☐ Write the guide",
+			"• ☑ Build forms",
+			"",
+			"New: "
+		])
+	);
+	let names: Vec<&str> = (screen["actions"].as_array().unwrap().iter())
+		.map(|action| action["name"].as_str().unwrap())
+		.collect();
+	assert_eq!(names, ["toggle", "remove", "clear"]);
+	let first = &screen["regions"][0]["data"];
+
+	let action = |name: &str, data: &serde_json::Value| {
+		client.request(
+			"nml/action",
+			serde_json::json!({ "uri": uri, "name": name, "data": data }),
+		)
+	};
+	action("toggle", first);
+	assert_eq!(client.notification("nml/viewChanged")["uri"], uri);
+	let field = |value: &str| {
+		client.request(
+			"nml/field",
+			serde_json::json!({ "uri": uri, "form": "new", "name": "title", "value": value }),
+		)
+	};
+	assert_eq!(field("  ")["message"], "type what to do");
+	assert_eq!(
+		client.request(
+			"nml/fieldComplete",
+			serde_json::json!({ "uri": uri, "form": "new", "name": "title", "value": "Wr" })
+		),
+		serde_json::json!(["Write the guide"])
+	);
+	field("Try it in Neovim");
+	assert_eq!(
+		client.request(
+			"nml/submit",
+			serde_json::json!({ "uri": uri, "form": "new" })
+		)["message"],
+		serde_json::Value::Null
+	);
+	action("clear", &serde_json::Value::Null);
+	assert_eq!(
+		fs::read_to_string(workspace.0.join("app/todos.txt")).unwrap(),
+		"[ ] Try it in Neovim\n"
+	);
+	let lines = view(&client)["lines"].clone();
+	assert_eq!(lines[3], "1 to do, 0 done");
+	assert_eq!(lines[5], "• ☐ Try it in Neovim");
+	// The form was emptied once submitted.
+	assert_eq!(lines[7], "New: ");
+}

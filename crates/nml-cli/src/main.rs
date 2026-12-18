@@ -10,6 +10,7 @@ use nml_diagnostics::Diagnostic;
 use nml_diagnostics::Localizer;
 
 mod agenda;
+mod app;
 mod find;
 mod serve;
 mod spell;
@@ -31,6 +32,15 @@ enum Command {
 	},
 	/// Run the language server on stdin and stdout.
 	Lsp,
+	/// Run an app of the workspace (`[apps]`) in the foreground, until it quits: its
+	/// messages go to stderr, and it is loaded again when its files change.
+	App {
+		/// The app's name in `[apps]`.
+		name: String,
+		/// The workspace root, which holds `nml.toml`.
+		#[arg(long, default_value = ".")]
+		root: PathBuf,
+	},
 	/// Build every page of a workspace, or one file without a workspace.
 	Build {
 		/// The workspace root, which holds `nml.toml`, or an `.nml` file.
@@ -135,6 +145,7 @@ fn main() -> ExitCode {
 		Command::Pages { root, json } => find::pages(&root, json),
 		Command::Graph { root, dot, json } => find::graph(&root, dot, json),
 		Command::Agenda { root, all, days } => agenda::agenda(&root, all, days),
+		Command::App { name, root } => app::app(&root, &name),
 		Command::Lsp => match nml_lsp::run_stdio() {
 			Ok(()) => ExitCode::SUCCESS,
 			Err(error) => {

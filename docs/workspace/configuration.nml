@@ -157,6 +157,17 @@ imports = ["std.nav", "docs.page"]
 include = "/template/sidebar"
 ```
 
+## Apps {#apps}
+
+The `[apps]` section declares the workspace's apps: Lua programs the language server runs for as long as it runs. Each is the Lua file it starts from, or a directory with an `init.lua`:
+
+```
+[apps]
+todo = "apps/todo"
+```
+
+Apps are trusted: their Lua has the whole standard library (files, programs, `require` of Lua files and native modules next to the app), which pages' Lua has not. Declare only apps you trust. An app is loaded again when one of its Lua files changes, and `nml app <name>` runs one in the terminal: see [[cli#app]].
+
 ## When it changes
 
 A change of the configuration builds every page again: it can change any of them.

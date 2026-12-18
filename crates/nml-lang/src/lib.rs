@@ -41,6 +41,7 @@ pub use language::Lower;
 pub use language::ScriptTable;
 pub use language::Variable;
 pub use language::compile;
+pub use language::compile_with;
 pub use media::MediaUrlError;
 pub use media::figure_export;
 pub use media::is_external;

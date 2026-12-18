@@ -1,0 +1,21 @@
+[package]
+name = "nml-app"
+description = "Apps: trusted Lua programs the language server runs, each in its own Lua state and thread."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+
+[dependencies]
+crossbeam-channel.workspace = true
+mlua.workspace = true
+nml-lua.workspace = true
+
+[dev-dependencies]
+nml-lang.workspace = true
+nml-source.workspace = true
+nml-document.workspace = true
+
+[lints]
+workspace = true

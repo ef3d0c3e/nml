@@ -1989,6 +1989,15 @@ pub fn updated_index(root: &Path) -> Result<(Index, Vec<Diagnostic>), BuildError
 	Ok((index, report.diagnostics))
 }
 
+/// The pages of the workspace as the index has them, as deferred functions see them: for
+/// apps. It does not build: the index is as the last build left it.
+pub fn workspace_pages(root: &Path) -> Result<Vec<PageInfo>, BuildError> {
+	let root = fs::canonicalize(root).map_err(|e| BuildError::Io(root.into(), e))?;
+	let config = config(&root)?;
+	let index = Index::open(&root.join(&config.database))?;
+	pages(&index)
+}
+
 /// The tasks of the workspace, after updating the index without writing pages or running
 /// blocks, and the diagnostics of that build. A task of an included file is listed once.
 pub fn agenda(

@@ -2,6 +2,7 @@
 
 mod actions;
 mod agenda;
+mod apps;
 mod completion;
 mod convert;
 mod display;
@@ -21,6 +22,7 @@ mod semantic;
 mod spell;
 mod structure;
 mod symbols;
+mod views;
 
 use std::collections::BTreeSet;
 use std::collections::HashMap;
@@ -294,6 +296,13 @@ struct Server {
 	spell_segments: HashMap<Url, (u64, Vec<nml_spell::Segment>)>,
 	/// The checker's diagnostics of each open document.
 	spell_diagnostics: HashMap<Url, Vec<Diagnostic>>,
+	/// The workspace's apps, by name.
+	apps: std::collections::BTreeMap<String, apps::RunningApp>,
+	/// Where apps tell what they have to.
+	app_sender: crossbeam_channel::Sender<nml_app::Event>,
+	app_receiver: crossbeam_channel::Receiver<nml_app::Event>,
+	/// The pages the apps were last told.
+	app_pages: Option<Arc<Vec<nml_lua::PageInfo>>>,
 }
 
 /// What the server knows of an open document, from its last compilation.
@@ -337,6 +346,7 @@ impl Server {
 		let config = read_config(root.as_deref());
 		let (run_sender, run_receiver) = crossbeam_channel::unbounded();
 		let (image_sender, image_receiver) = crossbeam_channel::unbounded();
+		let (app_sender, app_receiver) = crossbeam_channel::unbounded();
 		let mut server = Self {
 			connection,
 			root,
@@ -372,6 +382,10 @@ impl Server {
 			spell_version: 0,
 			spell_segments: HashMap::new(),
 			spell_diagnostics: HashMap::new(),
+			apps: std::collections::BTreeMap::new(),
+			app_sender,
+			app_receiver,
+			app_pages: None,
 		};
 		server.config_mtime = server.config_modified();
 		// Editors open the modules that come with NML from there.
@@ -383,6 +397,7 @@ impl Server {
 		}
 		server.start_luals();
 		server.start_spell();
+		server.start_apps();
 		server
 	}
 
@@ -452,6 +467,12 @@ impl Server {
 				recv(self.image_receiver.clone()) -> done => {
 					if let Ok(done) = done {
 						self.image_done(done)?;
+					}
+					continue;
+				}
+				recv(self.app_receiver.clone()) -> event => {
+					if let Ok(event) = event {
+						self.app_event(event);
 					}
 					continue;
 				}
@@ -555,6 +576,28 @@ impl Server {
 			search::SEARCH => {
 				let params = serde_json::from_value(request.params)?;
 				Ok(serde_json::to_value(self.search(params)?)?)
+			}
+			views::APPS => Ok(serde_json::to_value(self.app_list())?),
+			views::FIELD => {
+				let params = serde_json::from_value(request.params)?;
+				Ok(serde_json::to_value(self.set_field(params)?)?)
+			}
+			views::FIELD_COMPLETE => {
+				let params = serde_json::from_value(request.params)?;
+				Ok(serde_json::to_value(self.complete_field(params)?)?)
+			}
+			views::SUBMIT => {
+				let params = serde_json::from_value(request.params)?;
+				Ok(serde_json::to_value(self.submit(params)?)?)
+			}
+			views::ACTION => {
+				let params = serde_json::from_value(request.params)?;
+				self.run_action(params)?;
+				Ok(serde_json::Value::Null)
+			}
+			views::VIEW => {
+				let params = serde_json::from_value(request.params)?;
+				Ok(serde_json::to_value(self.view_screen(params)?)?)
 			}
 			screen::PREVIEW => {
 				let params = serde_json::from_value(request.params)?;
@@ -999,6 +1042,7 @@ impl Server {
 			built.insert(url);
 		}
 		self.built = built;
+		self.send_pages();
 		Ok(())
 	}
 

@@ -20,6 +20,7 @@ mod system;
 mod tables;
 mod unit;
 mod variables;
+mod view;
 
 pub use api::API;
 pub use api::ApiFunction;
@@ -38,6 +39,9 @@ pub use nml_lua_macros::userdata;
 pub use runtime::Limits;
 pub use runtime::Runtime;
 pub use script::add;
+pub use view::Nodes;
+pub use view::compile_view;
+pub use view::register_builder;
 
 /// The modules that come with NML, as `std.<name>`, unless the workspace declares a module
 /// named `std`: their name and source.

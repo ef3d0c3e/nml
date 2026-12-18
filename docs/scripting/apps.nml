@@ -1,0 +1,114 @@
+:import std.nav
+:import docs.page
+:export nav.category = Scripting
+:export nav.order = 46
+:export nav.title = Apps
+:include /template/sidebar
+
+# Apps
+
+An app is a Lua program that the language server runs for as long as it runs. It builds *views*: documents an editor shows, like the preview of a page, and draws again when the app changes them. A view can have *actions*, run with keys on the element under the cursor, and *forms*, whose fields are edited in place. An app keeps its state, and can read and write files, run programs and load native modules: a mail client or a to-do list can be one.
+
+Pages' Lua is the opposite: it runs once per build, in a sandbox. Only the apps the workspace declares run, so declare only those you trust.
+
+## Declaring an app {#declaring}
+
+`[apps]` in [[configuration#apps|`nml.toml`]] names each app and its Lua file, or a directory with an `init.lua`:
+
+```
+[apps]
+todo = "app"
+```
+
+The language server starts it, and loads it again when one of its Lua files changes. In Neovim, `:NmlApp todo list` opens its view `list`; `:NmlApp` alone asks which. [[cli#app|`nml app todo`]] runs it in a terminal, to try it without an editor.
+
+## A to-do list {#example}
+
+`examples/todo` in NML's repository is a whole app. Its view lists the items, with their state; `x` marks the one under the cursor done, `dd` removes it, and a field adds one:
+
+```lua
+app.view("list", function()
+  local items = {}
+  for _, item in ipairs(store.items()) do
+    table.insert(items, app.el.list_item {
+      checkbox = item.done and "checked" or "unchecked",
+      data = { id = item.id },
+      item.title,
+    })
+  end
+  return {
+    app.el.heading { level = 1, "To-do" },
+    app.el.list(items),
+    app.field("new", "title"),
+  }
+end)
+
+app.action {
+  name = "toggle", keys = "x", view = "list", when = "id", desc = "Done, or not",
+  run = function(ctx)
+    store.toggle(tonumber(ctx.data.id))
+    app.refresh("list")
+  end,
+}
+
+app.form("new", {
+  fields = {
+    title = {
+      label = "New",
+      check = function(value)
+        if value:match("^%s*$") then return "type what to do" end
+      end,
+    },
+  },
+  on_submit = function(values)
+    store.add(values.title)
+    app.set_values("new", { title = false })
+    app.refresh("list")
+  end,
+})
+```
+
+## Views {#views}
+
+`app.view(name, fn)` declares a view. Whenever an editor shows it, `fn(args)` builds it from elements: `app.el.<kind> { … }` builds one as [[elements#element|`nml.element`]] does, and `app.parse(text)` is a piece written in NML. `args` are the view's arguments, as text: `:NmlApp mail inbox folder=Work` gives `{ folder = "Work" }`, and a link to `nml-app://mail/inbox?folder=Work` opens the same.
+
+An element's `data` says what it stands for: actions get the data of the element under the cursor. When what a view shows changes, `app.refresh(name)` has the editors that show it ask for it again. Views do not show images yet: math, graphs and pictures show their text.
+
+## Actions {#actions}
+
+`app.action { name, run, keys, view, when, desc }` declares an action. `run(ctx)` gets `ctx = { view, args, data }`: the view it runs in, its arguments, and the data of the element under the cursor. `keys` are the keys that run it (one, or a list), in Neovim's notation; `view` keeps it to some views, and `when = "id"` to elements whose data has `id`. In Neovim, `g?` lists the actions that apply under the cursor. From an action, `app.open(view, args)` opens a view.
+
+## Forms {#forms}
+
+`app.form(name, spec)` declares a form, and `app.field(form, name)` puts one of its fields in a view. The editor edits the field's value there, and only there: an edit elsewhere is undone. As it is typed, the field's `check` runs, and its message shows beside it; `complete` answers completions (`<C-x><C-o>` in Neovim). Submitting the form (`<C-s>`) checks every field, then runs `on_submit` with the values. `app.values(form)` and `app.set_values(form, values)` read and set the values, as text: a reply's address, for one.
+
+## Time and tasks {#tasks}
+
+A view's function and an action's `run` must answer within 5 seconds: the editor waits for them. What takes longer, such as the network, goes in a task: `app.spawn(fn)` runs `fn`, which can wait with `app.sleep(ms)` while the rest of the app runs, and `app.refresh` a view once it is done. `app.timer` and `app.every` call a function later, or again and again.
+
+## Reference {#reference}
+
+| | |
+|:-|:-|
+| `app.name`, `app.dir` | Its name, and the directory of its file. `require` finds Lua files and native modules (`.so`) there. |
+| `app.timer(ms, fn)`, `app.every(ms, fn)` | Calls `fn` once after `ms` milliseconds, or every `ms`. Both answer a timer, which `timer:stop()` stops. |
+| `app.spawn(fn, ...)` | Runs `fn` as a task, which can wait with `app.sleep(ms)` while the rest of the app runs. |
+| `app.notify(text, level?)` | Shows a message: `"info"` (the default), `"warn"` or `"error"`. |
+| `app.log(text)`, `print(...)` | Writes to the log. |
+| `app.pages()`, `app.page(path)` | The workspace's pages, as its last build left them: `{ path, name, title, output, variables, tags, categories, tasks }`. `variables` are the page's exports, such as an account's settings. |
+| `app.on_workspace(fn)` | Calls `fn` when the pages change, after a page is saved, and once they are first known. |
+| `app.view(name, fn)` | A view: a document `fn(args)` builds, whenever an editor shows it (`:NmlApp` in Neovim). `args` are the view's arguments, as text. |
+| `app.el.<kind>(spec)`, `app.element(kind, spec)`, `app.parse(text)` | Elements for views, as [[elements#element|`nml.element`]] and `nml.parse` build them. `data = { … }` marks what an element stands for. |
+| `app.refresh(name)` | The editors showing a view ask for it again. |
+| `app.action{ name, run, keys?, view?, when?, desc? }` | An action: `run(ctx)` runs on the element under the editor's cursor, with `ctx = { view, args, data }`. `keys` bind it, `view` keeps it to some views, and `when = "uid"` to elements whose data has `uid`. |
+| `app.open(view, args?)` | Opens a view in the editor. |
+| `app.form(name, spec)` | A form: `spec` is `{ fields, values, on_change, on_submit }`. `fields` are by name: `{ label, multiline, check, complete }`. `check(value, values)` answers a message if the value is not right; `complete(prefix, values)` answers a list of completions. `on_change(name, value, values)` runs as a field is edited, and `on_submit(values)` when the form is submitted, once every field's check passes. Declaring a form again keeps what was typed. |
+| `app.field(form, name, options?)` | A field of a form, for a view: it shows the field's value, which the editor edits there. `options` may set its `label`, `multiline`, `data` and `classes`. |
+| `app.values(form)`, `app.set_values(form, values)` | A form's values, by field, as text; and setting some, such as a reply's address. `false` empties a field. |
+| `app.quit()` | Stops the app. |
+| `app.on_stop` | A function the app sets: called when it stops or is loaded again. |
+
+An error in a timer or a task is shown, and the app runs on. A view's function and an action's `run` must answer within 5 seconds: what takes longer, such as the network, goes in a task (`app.spawn`), which can `app.refresh` when it is done.
+
+Native modules are built against Lua 5.4, which `nml` has inside: it gives them Lua's functions on Linux and macOS, not on Windows. A Rust module can use `mlua` with the `lua54` and `module` features.
+

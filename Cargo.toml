@@ -16,6 +16,7 @@ members = [
 	"crates/nml-workspace",
 	"crates/nml-build",
 	"crates/nml-preview",
+	"crates/nml-app",
 	"crates/nml-lsp",
 	"crates/nml-cli",
 ]
@@ -68,6 +69,7 @@ nml-term = { path = "crates/nml-term" }
 nml-workspace = { path = "crates/nml-workspace" }
 nml-build = { path = "crates/nml-build" }
 nml-preview = { path = "crates/nml-preview" }
+nml-app = { path = "crates/nml-app" }
 nml-lsp = { path = "crates/nml-lsp" }
 
 [workspace.lints.rust]

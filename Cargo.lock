@@ -3458,6 +3458,18 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "650eef8c711430f1a879fdd01d4745a7deea475becfb90269c06775983bbf086"
 
 [[package]]
+name = "nml-app"
+version = "1.1.0"
+dependencies = [
+ "crossbeam-channel",
+ "mlua",
+ "nml-document",
+ "nml-lang",
+ "nml-lua",
+ "nml-source",
+]
+
+[[package]]
 name = "nml-build"
 version = "1.1.0"
 dependencies = [
@@ -3479,6 +3491,8 @@ name = "nml-cli"
 version = "1.1.0"
 dependencies = [
  "clap",
+ "crossbeam-channel",
+ "nml-app",
  "nml-build",
  "nml-diagnostics",
  "nml-lang",
@@ -3559,6 +3573,7 @@ dependencies = [
  "lsp-server",
  "lsp-types",
  "mlua",
+ "nml-app",
  "nml-build",
  "nml-diagnostics",
  "nml-document",
