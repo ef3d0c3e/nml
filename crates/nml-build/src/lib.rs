@@ -1021,9 +1021,18 @@ fn pages(index: &Index) -> Result<Vec<PageInfo>, BuildError> {
 			.or_default()
 			.push(task_info(record.task));
 	}
+	let mut tags: HashMap<String, (Vec<String>, Vec<String>)> = HashMap::new();
+	for (path, kind, name) in index.tags()? {
+		let (page_tags, categories) = tags.entry(path).or_default();
+		match kind {
+			nml_workspace::wiki::TagKind::Tag => page_tags.push(name),
+			nml_workspace::wiki::TagKind::Category => categories.push(name),
+		}
+	}
 	let mut pages = Vec::new();
 	for unit in index.units()? {
 		if unit.role == Role::Page {
+			let (tags, categories) = tags.remove(&unit.path).unwrap_or_default();
 			let variables = variables(&index.exports(unit.id)?);
 			pages.push(PageInfo {
 				tasks: tasks.remove(&unit.path).unwrap_or_default(),
@@ -1032,6 +1041,8 @@ fn pages(index: &Index) -> Result<Vec<PageInfo>, BuildError> {
 				title: unit.title,
 				output: unit.output,
 				variables,
+				tags,
+				categories,
 			});
 		}
 	}

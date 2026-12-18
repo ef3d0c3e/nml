@@ -2400,3 +2400,57 @@ fn run_sessions() {
 	assert_diagnostics!(report.diagnostics, [3017]);
 	assert_eq!(runs(&workspace), 6);
 }
+
+#[test]
+fn deferred_slots_see_tags_and_categories() {
+	let wiki = r#":lua
+```
+function list()
+	local lines = {}
+	for _, page in ipairs(nml.pages()) do
+		table.insert(lines, page.title .. ': ' .. table.concat(page.tags, '+') .. ' | '
+			.. table.concat(page.categories, '+'))
+	end
+	return table.concat(lines, '; ')
+end
+```
+"#;
+	let workspace = Workspace::new(
+		"wiki-tags",
+		&[
+			(
+				"nml.toml",
+				"exclude = [\"modules/**\"]\n[[module]]\nname = \"std\"\nroot = \"modules/std\"\n",
+			),
+			(
+				"index.nml",
+				":import std.wiki\n# Home\n:lua`nml.defer('std.wiki', 'list')`\n",
+			),
+			(
+				"rust.nml",
+				":export wiki.tags = rust ,  parsing\n:export wiki.category = languages / rust\n# Rust\n",
+			),
+			("modules/std/wiki.nml", wiki),
+		],
+	);
+	let report = workspace.build();
+	assert_diagnostics!(report.diagnostics, []);
+	let output = workspace.output("index.html");
+	assert!(
+		output.contains("Home:  | ; Rust: rust+parsing | languages/rust"),
+		"{output}"
+	);
+
+	// New tags: the page that lists them is relinked.
+	workspace.write(
+		"rust.nml",
+		":export wiki.tags = rust\n:export wiki.category = languages/rust, tools\n# Rust\n",
+	);
+	let report = workspace.build();
+	assert_eq!(report.written, ["index.nml", "rust.nml"]);
+	let output = workspace.output("index.html");
+	assert!(
+		output.contains("Rust: rust | languages/rust+tools"),
+		"{output}"
+	);
+}

@@ -4,6 +4,7 @@ mod config;
 mod index;
 mod runs;
 mod scan;
+pub mod wiki;
 
 pub use config::CONFIG_FILE;
 pub use config::Config;

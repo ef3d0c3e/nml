@@ -49,6 +49,8 @@ The count follows pages as they are added and removed, without parsing this page
 | `url` | Its URL, relative to the page being linked. |
 | `current` | Whether it is the page being linked. |
 | `variables` | The variables it [[variables#export|exports]], as written. |
+| `tags` | Its [[variables#tags|tags]], a list of strings. |
+| `categories` | Its [[variables#tags|categories]], a list of paths like `languages/rust`. |
 
 `nml.tasks()` lists the [[tasks#|tasks]] of the workspace's pages; the page is linked again when they change:
 

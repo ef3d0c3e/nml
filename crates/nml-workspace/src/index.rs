@@ -21,8 +21,11 @@ use rusqlite::Transaction;
 use rusqlite::params;
 use serde_json::Value as Json;
 
+use crate::wiki;
+use crate::wiki::TagKind;
+
 /// The version of the schema below. A database with another version is rebuilt.
-pub const SCHEMA_VERSION: i64 = 11;
+pub const SCHEMA_VERSION: i64 = 12;
 
 const SCHEMA: &str = "
 CREATE TABLE meta (key TEXT PRIMARY KEY, value ANY) STRICT;
@@ -120,6 +123,15 @@ CREATE TABLE tasks (
 	end INTEGER NOT NULL
 ) STRICT;
 CREATE INDEX tasks_by_unit ON tasks(unit);
+-- The tags and categories of pages, from their variables: see `wiki`.
+CREATE TABLE tags (
+	unit INTEGER NOT NULL REFERENCES units(id) ON DELETE CASCADE,
+	kind TEXT NOT NULL,
+	value TEXT NOT NULL,
+	position INTEGER NOT NULL
+) STRICT;
+CREATE INDEX tags_by_unit ON tags(unit);
+CREATE INDEX tags_by_value ON tags(kind, value);
 ";
 
 /// An error of the database. Since the database can always be rebuilt from the sources,
@@ -820,6 +832,64 @@ impl Index {
 		Ok(tasks)
 	}
 
+	/// The tags and categories of every page: its path, the kind, and the name, by path
+	/// then tags before categories, in the order the page gives them.
+	pub fn tags(&self) -> Result<Vec<(String, TagKind, String)>> {
+		let mut statement = self.connection.prepare(
+			"SELECT units.path, kind, value FROM tags JOIN units ON units.id = tags.unit
+			ORDER BY units.path, kind = 'category', position",
+		)?;
+		let mut tags = Vec::new();
+		let mut rows = statement.query([])?;
+		while let Some(row) = rows.next()? {
+			let kind: String = row.get(1)?;
+			if let Some(kind) = TagKind::from_name(&kind) {
+				tags.push((row.get(0)?, kind, row.get(2)?));
+			}
+		}
+		Ok(tags)
+	}
+
+	/// The paths of the pages with a tag, or in a category or its subcategories, by path.
+	pub fn tagged(&self, kind: TagKind, name: &str) -> Result<Vec<String>> {
+		let mut statement = self.connection.prepare(
+			"SELECT DISTINCT units.path FROM tags JOIN units ON units.id = tags.unit
+			WHERE kind = ?1 AND (value = ?2 OR (?1 = 'category' AND substr(value, 1, length(?2) + 1) = ?2 || '/'))
+			ORDER BY units.path",
+		)?;
+		let paths = statement
+			.query_map(params![kind.name(), name], |row| row.get(0))?
+			.collect::<rusqlite::Result<_>>()?;
+		Ok(paths)
+	}
+
+	/// Every tag, or every category, with how many pages it holds, by name. A category
+	/// counts the pages of its subcategories, once each, and categories that only hold
+	/// others are listed too: `a/b` lists `a`.
+	pub fn tag_counts(&self, kind: TagKind) -> Result<Vec<(String, usize)>> {
+		let mut statement = self
+			.connection
+			.prepare("SELECT DISTINCT unit, value FROM tags WHERE kind = ?1")?;
+		let mut pages: std::collections::BTreeMap<String, std::collections::BTreeSet<i64>> =
+			std::collections::BTreeMap::new();
+		let mut rows = statement.query([kind.name()])?;
+		while let Some(row) = rows.next()? {
+			let unit: i64 = row.get(0)?;
+			let value: String = row.get(1)?;
+			let names: Vec<&str> = match kind {
+				TagKind::Tag => vec![&value],
+				TagKind::Category => wiki::ancestors(&value).collect(),
+			};
+			for name in names {
+				pages.entry(name.to_string()).or_default().insert(unit);
+			}
+		}
+		Ok(pages
+			.into_iter()
+			.map(|(name, units)| (name, units.len()))
+			.collect())
+	}
+
 	/// Every copy of a workspace file the pages show, once, by output path.
 	pub fn assets(&self) -> Result<Vec<Asset>> {
 		let mut statement = self
@@ -1033,6 +1103,23 @@ fn commit(tx: &Transaction, unit: &StoredUnit) -> Result<i64> {
 			task.range.start as i64,
 			task.range.end as i64,
 		])?;
+	}
+
+	if unit.role == Role::Page {
+		let mut statement =
+			tx.prepare("INSERT INTO tags (unit, kind, value, position) VALUES (?1, ?2, ?3, ?4)")?;
+		for export in unit.exports {
+			let Some(kind) = (export.kind == SymbolKind::Variable)
+				.then(|| TagKind::of_variable(&export.name))
+				.flatten()
+			else {
+				continue;
+			};
+			let value = export.property("value").unwrap_or_default();
+			for (position, name) in wiki::parse(kind, value).iter().enumerate() {
+				statement.execute(params![id, kind.name(), name, position as i64])?;
+			}
+		}
 	}
 
 	let mut statement = tx.prepare(
@@ -2009,5 +2096,109 @@ mod tests {
 				.unwrap()
 				.is_empty()
 		);
+	}
+
+	#[test]
+	fn tags_and_categories() {
+		let mut index = Index::open_in_memory().unwrap();
+		fn add(index: &mut Index, path: &str, role: Role, tags: &str, category: &str) {
+			let exports = [
+				Export::new(wiki::TAGS_VARIABLE, SymbolKind::Variable, None).with("value", tags),
+				Export::new(wiki::CATEGORY_VARIABLE, SymbolKind::Variable, None)
+					.with("value", category),
+				// Not a variable: not a tag.
+				Export::new(wiki::TAGS_VARIABLE, SymbolKind::Heading, None)
+					.with("value", "heading"),
+			];
+			index
+				.commit(&StoredUnit {
+					path,
+					name: path,
+					title: path,
+					role,
+					state: state(1),
+					exports: &exports[..2],
+					uses: &[],
+					dependencies: &[],
+					template: None,
+					output: path,
+					output_range: None,
+					assets: &[],
+					tasks: &[],
+				})
+				.unwrap();
+		}
+		add(
+			&mut index,
+			"a.nml",
+			Role::Page,
+			"rust, parsing",
+			"languages/rust, tools",
+		);
+		add(
+			&mut index,
+			"b.nml",
+			Role::Page,
+			"rust",
+			"languages/rust/async",
+		);
+		add(&mut index, "c.nml", Role::Page, "", "languages / c");
+		// Libraries are not filed.
+		add(&mut index, "lib.nml", Role::Library, "rust", "languages");
+
+		assert_eq!(
+			index.tags().unwrap(),
+			[
+				("a.nml".into(), TagKind::Tag, "rust".into()),
+				("a.nml".into(), TagKind::Tag, "parsing".into()),
+				("a.nml".into(), TagKind::Category, "languages/rust".into()),
+				("a.nml".into(), TagKind::Category, "tools".into()),
+				("b.nml".into(), TagKind::Tag, "rust".into()),
+				(
+					"b.nml".into(),
+					TagKind::Category,
+					"languages/rust/async".into()
+				),
+				("c.nml".into(), TagKind::Category, "languages/c".into()),
+			]
+		);
+		assert_eq!(
+			index.tagged(TagKind::Tag, "rust").unwrap(),
+			["a.nml", "b.nml"]
+		);
+		assert_eq!(
+			index.tagged(TagKind::Tag, "languages").unwrap(),
+			Vec::<String>::new()
+		);
+		assert_eq!(
+			index.tagged(TagKind::Category, "languages").unwrap(),
+			["a.nml", "b.nml", "c.nml"]
+		);
+		assert_eq!(
+			index.tagged(TagKind::Category, "languages/rust").unwrap(),
+			["a.nml", "b.nml"]
+		);
+		// A prefix that is not a whole name.
+		assert!(index.tagged(TagKind::Category, "lang").unwrap().is_empty());
+		assert_eq!(
+			index.tag_counts(TagKind::Category).unwrap(),
+			[
+				("languages".into(), 3),
+				("languages/c".into(), 1),
+				("languages/rust".into(), 2),
+				("languages/rust/async".into(), 1),
+				("tools".into(), 1),
+			]
+		);
+		assert_eq!(
+			index.tag_counts(TagKind::Tag).unwrap(),
+			[("parsing".into(), 1), ("rust".into(), 2)]
+		);
+
+		// Committing again replaces them.
+		add(&mut index, "a.nml", Role::Page, "", "");
+		assert_eq!(index.tagged(TagKind::Tag, "rust").unwrap(), ["b.nml"]);
+		index.remove("b.nml").unwrap();
+		assert!(index.tagged(TagKind::Tag, "rust").unwrap().is_empty());
 	}
 }

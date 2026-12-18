@@ -59,6 +59,22 @@ and :lua`nml.parse(
 
 `:export-path` exports a path variable.
 
+### Tags and categories {#tags}
+
+Two exported variables file a page, for scripts that list pages by subject:
+
+| Variable | |
+|:---------|:-|
+| `wiki.tags` | Its tags, separated by commas. |
+| `wiki.category` | Its categories, separated by commas: each a path of names separated by `/`, from the most general. A category holds the pages of the categories under it: `languages` holds `languages/rust`. |
+
+```
+:export wiki.tags = parsing, type theory
+:export wiki.category = languages/rust, tools
+```
+
+Spaces around names do not count. Scripts see them in the `tags` and `categories` of [[deferred#defer|`nml.pages()`]], and only pages are filed.
+
 ## Built-in variables
 
 | Variable | |

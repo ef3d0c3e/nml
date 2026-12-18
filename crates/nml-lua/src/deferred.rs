@@ -141,6 +141,10 @@ pub struct PageInfo {
 	pub variables: Vec<(String, String)>,
 	/// Its tasks, in order, its included files' included.
 	pub tasks: Vec<TaskInfo>,
+	/// Its tags (`wiki.tags`), in order.
+	pub tags: Vec<String>,
+	/// Its categories (`wiki.category`), in order: paths like `languages/rust`.
+	pub categories: Vec<String>,
 }
 
 /// A task, as the query API shows it.
@@ -164,11 +168,13 @@ struct QueryContext {
 }
 
 /// The pages of the workspace, for deferred functions: a list of `{ path, name, title,
-/// url, current, variables }`. `url` is relative to the page being linked, `current` tells
-/// whether it is that page, and `variables` holds the variables the page exports
-/// (`:export`), as written. Only available at link time.
+/// url, current, variables, tags, categories }`. `url` is relative to the page being
+/// linked, `current` tells whether it is that page, and `variables` holds the variables the
+/// page exports (`:export`), as written. `tags` and `categories` list what `wiki.tags` and
+/// `wiki.category` name, trimmed: categories are paths like `languages/rust`. Only
+/// available at link time.
 #[api(
-	returns = "{ path: string, name: string, title: string, url: string, current: boolean, variables: table<string, string> }[]"
+	returns = "{ path: string, name: string, title: string, url: string, current: boolean, variables: table<string, string>, tags: string[], categories: string[] }[]"
 )]
 fn pages(lua: &Lua) -> mlua::Result<Table> {
 	let context = lua.app_data_ref::<QueryContext>().ok_or_else(|| {
@@ -193,6 +199,14 @@ fn pages(lua: &Lua) -> mlua::Result<Table> {
 			variables.raw_set(name.as_str(), value.as_str())?;
 		}
 		entry.raw_set("variables", variables)?;
+		entry.raw_set(
+			"tags",
+			lua.create_sequence_from(page.tags.iter().map(String::as_str))?,
+		)?;
+		entry.raw_set(
+			"categories",
+			lua.create_sequence_from(page.categories.iter().map(String::as_str))?,
+		)?;
 		list.raw_push(entry)?;
 	}
 	Ok(list)
@@ -438,6 +452,8 @@ end
 			output: output.into(),
 			variables: Vec::new(),
 			tasks: Vec::new(),
+			tags: Vec::new(),
+			categories: Vec::new(),
 		};
 		// URLs go from the page's output to the others', wherever their sources are.
 		let pages = Arc::new(vec![
