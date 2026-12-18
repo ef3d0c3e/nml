@@ -22,6 +22,8 @@ pub struct Template {
 	pub content: String,
 	/// In order of position.
 	pub slots: Vec<TemplateSlot>,
+	/// The id of each heading, in order: given or made from its text.
+	pub anchors: Vec<(ElementId, String)>,
 }
 
 /// Where a slot's value goes in a template.
@@ -114,6 +116,7 @@ pub fn compile(document: &Document, options: &PageOptions) -> Template {
 	Template {
 		content: out.content,
 		slots: out.slots,
+		anchors: out.anchors,
 	}
 }
 
@@ -135,6 +138,8 @@ struct Output<'a> {
 	sections: Vec<u32>,
 	/// The ids in the output, so that the ids made for headings are unique.
 	ids: HashSet<String>,
+	/// The id of each heading written.
+	anchors: Vec<(ElementId, String)>,
 }
 
 impl<'a> Output<'a> {
@@ -149,6 +154,7 @@ impl<'a> Output<'a> {
 			rendered,
 			sections: Vec::new(),
 			ids,
+			anchors: Vec::new(),
 		}
 	}
 
@@ -231,6 +237,7 @@ impl<'a> Output<'a> {
 			Some(anchor) => anchor.clone(),
 			None => self.heading_id(&document.text(id)),
 		};
+		self.anchors.push((id, anchor.clone()));
 		let classes = attributes.classes.join(" ");
 		self.raw("<");
 		self.raw(&tag);

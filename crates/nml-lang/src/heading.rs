@@ -177,4 +177,38 @@ mod tests {
 	}
 
 	use crate::tests::compile_text;
+
+	#[test]
+	fn sections() {
+		let compiled = compile_text(concat!(
+			"Intro *with* `code`.\n\n",
+			"# Title\n",
+			"First\nparagraph.\n\n",
+			" * one\n",
+			" * two\n\n",
+			"## Deeper **part**\n",
+			"```rust\nfn main() {}\n```\n",
+			"# Empty\n",
+		));
+		assert_diagnostics!(compiled.diagnostics, []);
+		let document = &compiled.unit.document;
+		let sections: Vec<_> = (document.sections().into_iter())
+			.map(|section| (section.heading.is_some(), section.title, section.text))
+			.collect();
+		assert_eq!(
+			sections,
+			[
+				(false, "".into(), "Intro with code.".into()),
+				(true, "Title".into(), "First paragraph. one two".into()),
+				(true, "Deeper part".into(), "fn main() {}".into()),
+				(true, "Empty".into(), "".into()),
+			]
+		);
+
+		// Nothing before the first heading: no section for it.
+		let compiled = compile_text("# Only\ntext\n");
+		let sections = compiled.unit.document.sections();
+		assert_eq!(sections.len(), 1);
+		assert_eq!(sections[0].token.start(), 0);
+	}
 }

@@ -19,6 +19,8 @@ pub use index::Index;
 pub use index::IndexError;
 pub use index::Role;
 pub use index::SCHEMA_VERSION;
+pub use index::SearchHit;
+pub use index::StoredSection;
 pub use index::StoredSlot;
 pub use index::StoredTask;
 pub use index::StoredTemplate;

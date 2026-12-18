@@ -524,6 +524,7 @@ fn dependents_are_invalidated_transitively() {
 				output_range: None,
 				assets: &[],
 				tasks: &[],
+				sections: &[],
 			})
 			.unwrap();
 	};
@@ -2452,5 +2453,73 @@ end
 	assert!(
 		output.contains("Rust: rust | languages/rust+tools"),
 		"{output}"
+	);
+}
+
+#[test]
+fn pages_are_searchable_by_section() {
+	let workspace = Workspace::new(
+		"search",
+		&[
+			("nml.toml", "exclude = [\"parts/**\"]\n"),
+			(
+				"guide.nml",
+				"Before the headings.\n\n# Guide\nIntro.\n\n## Incremental builds\nOnly what changed is parsed.\n\n## Again\n:include parts/part\n",
+			),
+			(
+				"parts/part.nml",
+				"\n\n# Included heading\nFrom elsewhere.\n",
+			),
+		],
+	);
+	assert_diagnostics!(workspace.build().diagnostics, []);
+	let index = Index::open(&workspace.0.join(".nml/index.db")).unwrap();
+	let hits = index.search("changed", 10, ("<", ">")).unwrap();
+	assert_eq!(hits.len(), 1);
+	let hit = &hits[0];
+	assert_eq!(hit.unit, "guide.nml");
+	assert_eq!(hit.unit_title, "Guide");
+	assert_eq!(hit.output, "guide.html");
+	assert_eq!(hit.section.title, "Incremental builds");
+	// The id the page gives the heading.
+	assert_eq!(hit.section.anchor.as_deref(), Some("incremental-builds"));
+	assert!(
+		workspace
+			.output("guide.html")
+			.contains("id=\"incremental-builds\"")
+	);
+	assert_eq!(
+		(hit.section.path.as_str(), hit.section.line),
+		("guide.nml", 5)
+	);
+	assert_eq!(hit.snippet, "Only what <changed> is parsed.");
+
+	// What is before the first heading, and a heading of an included file, where it is.
+	let hits = index.search("before", 10, ("", "")).unwrap();
+	assert_eq!(
+		(
+			hits[0].section.title.as_str(),
+			hits[0].section.anchor.as_deref(),
+			hits[0].section.line
+		),
+		("", None, 0)
+	);
+	let hits = index.search("elsewhere", 10, ("", "")).unwrap();
+	assert_eq!(
+		(
+			hits[0].unit.as_str(),
+			hits[0].section.path.as_str(),
+			hits[0].section.line
+		),
+		("guide.nml", "parts/part.nml", 2)
+	);
+
+	// Libraries are not searched.
+	assert!(
+		index
+			.search("included", 10, ("", ""))
+			.unwrap()
+			.iter()
+			.all(|hit| hit.unit == "guide.nml")
 	);
 }

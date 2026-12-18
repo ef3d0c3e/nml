@@ -132,6 +132,31 @@ CREATE TABLE tags (
 ) STRICT;
 CREATE INDEX tags_by_unit ON tags(unit);
 CREATE INDEX tags_by_value ON tags(kind, value);
+-- The sections of pages, for search, and their full-text index.
+CREATE TABLE sections (
+	id INTEGER PRIMARY KEY,
+	unit INTEGER NOT NULL REFERENCES units(id) ON DELETE CASCADE,
+	position INTEGER NOT NULL,
+	page TEXT NOT NULL,
+	title TEXT NOT NULL,
+	anchor TEXT,
+	text TEXT NOT NULL,
+	path TEXT NOT NULL,
+	line INTEGER NOT NULL
+) STRICT;
+CREATE INDEX sections_by_unit ON sections(unit);
+CREATE VIRTUAL TABLE search USING fts5(
+	page, title, text,
+	content = 'sections', content_rowid = 'id',
+	tokenize = 'unicode61 remove_diacritics 2'
+);
+CREATE TRIGGER sections_insert AFTER INSERT ON sections BEGIN
+	INSERT INTO search (rowid, page, title, text) VALUES (new.id, new.page, new.title, new.text);
+END;
+CREATE TRIGGER sections_delete AFTER DELETE ON sections BEGIN
+	INSERT INTO search (search, rowid, page, title, text)
+	VALUES ('delete', old.id, old.page, old.title, old.text);
+END;
 ";
 
 /// An error of the database. Since the database can always be rebuilt from the sources,
@@ -241,6 +266,37 @@ pub struct StoredUnit<'a> {
 	pub assets: &'a [Asset],
 	/// Its tasks, in order.
 	pub tasks: &'a [StoredTask],
+	/// Its sections, in order, for search. Only pages have them.
+	pub sections: &'a [StoredSection],
+}
+
+/// A section of a page, for search: see [`nml_document::Section`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StoredSection {
+	/// The heading's text; empty for what is before the first heading.
+	pub title: String,
+	/// The heading's id in the page, if it is a heading.
+	pub anchor: Option<String>,
+	pub text: String,
+	/// The workspace path of the file it starts in, and its line there, from 0.
+	pub path: String,
+	pub line: usize,
+}
+
+/// A section that matches a search.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SearchHit {
+	/// The path of its page.
+	pub unit: String,
+	/// The page's title.
+	pub unit_title: String,
+	/// Where the page is written, relative to the output directory.
+	pub output: String,
+	pub section: StoredSection,
+	/// Its text around what matched, with each match between the markers given.
+	pub snippet: String,
+	/// How well it matches: lower is better.
+	pub rank: f64,
 }
 
 /// A task of a unit: a list item with a checkbox, or a heading with a state.
@@ -890,6 +946,70 @@ impl Index {
 			.collect())
 	}
 
+	/// The sections of pages that match `query`, the best first, at most `limit`. Every
+	/// word of the query must match, the last as a prefix too; the page's title and the
+	/// section's heading weigh more than its text. Matches in the snippet are between
+	/// `markers`.
+	pub fn search(
+		&self,
+		query: &str,
+		limit: usize,
+		markers: (&str, &str),
+	) -> Result<Vec<SearchHit>> {
+		let Some(query) = fts_query(query) else {
+			return Ok(Vec::new());
+		};
+		let mut statement = self.connection.prepare(
+			"SELECT units.path, units.title, units.output, sections.title, sections.anchor,
+			sections.text, sections.path, sections.line,
+			snippet(search, 2, ?2, ?3, '…', 16), bm25(search, 4.0, 8.0, 1.0) AS rank
+			FROM search
+			JOIN sections ON sections.id = search.rowid
+			JOIN units ON units.id = sections.unit
+			WHERE search MATCH ?1
+			ORDER BY rank, units.path, sections.position
+			LIMIT ?4",
+		)?;
+		let hits = statement
+			.query_map(params![query, markers.0, markers.1, limit as i64], |row| {
+				Ok(SearchHit {
+					unit: row.get(0)?,
+					unit_title: row.get(1)?,
+					output: row.get(2)?,
+					section: StoredSection {
+						title: row.get(3)?,
+						anchor: row.get(4)?,
+						text: row.get(5)?,
+						path: row.get(6)?,
+						line: row.get::<_, i64>(7)? as usize,
+					},
+					snippet: row.get(8)?,
+					rank: row.get(9)?,
+				})
+			})?
+			.collect::<rusqlite::Result<_>>()?;
+		Ok(hits)
+	}
+
+	/// The sections of a unit, in order.
+	pub fn sections(&self, unit: i64) -> Result<Vec<StoredSection>> {
+		let mut statement = self.connection.prepare(
+			"SELECT title, anchor, text, path, line FROM sections WHERE unit = ?1 ORDER BY position",
+		)?;
+		let sections = statement
+			.query_map([unit], |row| {
+				Ok(StoredSection {
+					title: row.get(0)?,
+					anchor: row.get(1)?,
+					text: row.get(2)?,
+					path: row.get(3)?,
+					line: row.get::<_, i64>(4)? as usize,
+				})
+			})?
+			.collect::<rusqlite::Result<_>>()?;
+		Ok(sections)
+	}
+
 	/// Every copy of a workspace file the pages show, once, by output path.
 	pub fn assets(&self) -> Result<Vec<Asset>> {
 		let mut statement = self
@@ -1119,6 +1239,25 @@ fn commit(tx: &Transaction, unit: &StoredUnit) -> Result<i64> {
 			for (position, name) in wiki::parse(kind, value).iter().enumerate() {
 				statement.execute(params![id, kind.name(), name, position as i64])?;
 			}
+		}
+	}
+
+	if unit.role == Role::Page {
+		let mut statement = tx.prepare(
+			"INSERT INTO sections (unit, position, page, title, anchor, text, path, line)
+			VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+		)?;
+		for (position, section) in unit.sections.iter().enumerate() {
+			statement.execute(params![
+				id,
+				position as i64,
+				unit.title,
+				section.title,
+				section.anchor,
+				section.text,
+				section.path,
+				section.line as i64,
+			])?;
 		}
 	}
 
@@ -1493,6 +1632,25 @@ fn decode_value(json: &Json) -> Result<SerialValue> {
 	})
 }
 
+/// A query of the full-text index from what a person types: each word must match, as
+/// written (FTS5's syntax is not used), and the last also as the start of a word, as it may
+/// not be typed in full yet. `None` if there is no word.
+fn fts_query(query: &str) -> Option<String> {
+	let words: Vec<String> = query
+		.split(|c: char| !c.is_alphanumeric())
+		.filter(|word| !word.is_empty())
+		.map(|word| format!("\"{word}\""))
+		.collect();
+	let (last, rest) = words.split_last()?;
+	let mut query = rest.join(" ");
+	if !query.is_empty() {
+		query.push(' ');
+	}
+	query.push_str(last);
+	query.push('*');
+	Some(query)
+}
+
 #[cfg(test)]
 mod tests {
 	use super::*;
@@ -1637,6 +1795,7 @@ mod tests {
 				output_range: None,
 				assets: &[],
 				tasks: &[],
+				sections: &[],
 			})
 			.unwrap()
 			.0
@@ -1669,6 +1828,7 @@ mod tests {
 			output_range,
 			assets,
 			tasks: &[],
+			sections: &[],
 		};
 		index
 			.commit(&unit("a.nml", "guide/a.html", Some(18..30), &assets))
@@ -1810,6 +1970,7 @@ mod tests {
 				output_range: None,
 				assets: &[],
 				tasks: &[],
+				sections: &[],
 			})
 			.unwrap();
 		assert!(index.exports(library).unwrap().is_empty());
@@ -1871,6 +2032,7 @@ mod tests {
 				output_range: None,
 				assets: &[],
 				tasks: &[],
+				sections: &[],
 			})
 			.unwrap()
 			.1
@@ -1958,6 +2120,7 @@ mod tests {
 					output_range: None,
 					assets: &[],
 					tasks: &[],
+					sections: &[],
 				})
 				.unwrap()
 				.0
@@ -2125,6 +2288,7 @@ mod tests {
 					output_range: None,
 					assets: &[],
 					tasks: &[],
+					sections: &[],
 				})
 				.unwrap();
 		}
@@ -2200,5 +2364,114 @@ mod tests {
 		assert_eq!(index.tagged(TagKind::Tag, "rust").unwrap(), ["b.nml"]);
 		index.remove("b.nml").unwrap();
 		assert!(index.tagged(TagKind::Tag, "rust").unwrap().is_empty());
+	}
+
+	#[test]
+	fn search() {
+		fn add(index: &mut Index, path: &str, title: &str, role: Role, sections: &[(&str, &str)]) {
+			let sections: Vec<_> = (sections.iter().enumerate())
+				.map(|(line, (title, text))| StoredSection {
+					title: title.to_string(),
+					anchor: (!title.is_empty()).then(|| title.to_lowercase()),
+					text: text.to_string(),
+					path: path.to_string(),
+					line,
+				})
+				.collect();
+			index
+				.commit(&StoredUnit {
+					path,
+					name: path,
+					title,
+					role,
+					state: state(1),
+					exports: &[],
+					uses: &[],
+					dependencies: &[],
+					template: None,
+					output: path,
+					output_range: None,
+					assets: &[],
+					tasks: &[],
+					sections: &sections,
+				})
+				.unwrap();
+		}
+		let mut index = Index::open_in_memory().unwrap();
+		add(
+			&mut index,
+			"a.nml",
+			"Parsing",
+			Role::Page,
+			&[
+				("", "How the parser reads a document."),
+				("Grammar", "Rules are built at runtime."),
+			],
+		);
+		add(
+			&mut index,
+			"b.nml",
+			"Rendering",
+			Role::Page,
+			&[("Résumé", "The renderer writes HTML, after parsing.")],
+		);
+		add(
+			&mut index,
+			"lib.nml",
+			"Library",
+			Role::Library,
+			&[("Parser", "x")],
+		);
+
+		let found = |index: &Index, query: &str| -> Vec<(String, String)> {
+			(index.search(query, 10, ("[", "]")).unwrap().into_iter())
+				.map(|hit| (hit.unit, hit.section.title))
+				.collect()
+		};
+		// A word of the page's title, then a prefix of a word of the text.
+		assert_eq!(
+			found(&index, "parsing"),
+			[
+				("a.nml".into(), "".into()),
+				("a.nml".into(), "Grammar".into()),
+				("b.nml".into(), "Résumé".into())
+			]
+		);
+		assert_eq!(found(&index, "runt"), [("a.nml".into(), "Grammar".into())]);
+		// Every word must match; diacritics and case do not count; FTS5's syntax is text.
+		assert_eq!(
+			found(&index, "RESUME html"),
+			[("b.nml".into(), "Résumé".into())]
+		);
+		assert!(found(&index, "resume grammar").is_empty());
+		assert_eq!(found(&index, "\"rules\" (built*").len(), 1);
+		assert!(found(&index, "rules OR parser").is_empty());
+		assert!(found(&index, " - ").is_empty());
+
+		let hit = &index.search("runtime", 10, ("[", "]")).unwrap()[0];
+		assert_eq!(hit.snippet, "Rules are built at [runtime].");
+		assert_eq!(hit.unit_title, "Parsing");
+		assert_eq!(hit.section.anchor.as_deref(), Some("grammar"));
+		assert_eq!(hit.section.line, 1);
+		assert_eq!(
+			index
+				.sections(index.unit("a.nml").unwrap().unwrap().id)
+				.unwrap()
+				.len(),
+			2
+		);
+
+		// Committing again replaces the sections; removing the page removes them.
+		add(
+			&mut index,
+			"a.nml",
+			"Parsing",
+			Role::Page,
+			&[("", "Nothing else.")],
+		);
+		assert!(found(&index, "runtime").is_empty());
+		index.remove("b.nml").unwrap();
+		assert!(found(&index, "html").is_empty());
+		assert_eq!(found(&index, "nothing"), [("a.nml".into(), "".into())]);
 	}
 }

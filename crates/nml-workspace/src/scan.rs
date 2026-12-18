@@ -255,6 +255,7 @@ mod tests {
 					output_range: None,
 					assets: &[],
 					tasks: &[],
+					sections: &[],
 				})
 				.unwrap();
 		}

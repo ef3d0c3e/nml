@@ -863,11 +863,18 @@ impl Builder {
 		let basename = basename.strip_suffix(".nml").unwrap_or(basename);
 		let name = unit.reference_key.as_deref().unwrap_or(basename);
 		let title = title(document).unwrap_or_else(|| basename.to_string());
-		let template = (file.role == Role::Page).then(|| {
+		let html = (file.role == Role::Page).then(|| {
 			let options = page_options(&self.config, &output, document, &title, rendered);
-			let file_of = |url: &Url| workspace_path(&self.root, url);
-			store_template(document, &nml_html::compile(document, &options), file_of)
+			nml_html::compile(document, &options)
 		});
+		let file_of = |url: &Url| workspace_path(&self.root, url);
+		let template = html
+			.as_ref()
+			.map(|html| store_template(document, html, file_of));
+		let sections = match &html {
+			Some(html) => sections(document, html, |url| workspace_path(&self.root, url)),
+			None => Vec::new(),
+		};
 		let uses: Vec<_> = unit.uses.iter().map(store_use).collect();
 
 		let old = self.index.unit(&file.path)?;
@@ -927,6 +934,7 @@ impl Builder {
 				&[]
 			},
 			tasks: &tasks,
+			sections: &sections,
 		})?;
 		render_keys.extend(run_keys);
 		self.index.set_unit_renders(id, &render_keys)?;
@@ -1550,6 +1558,32 @@ fn render_error(error: &RenderError, token: &Token) -> Diagnostic {
 
 /// The name of the modules that come with NML.
 const STD_MODULE: &str = "std";
+
+/// The sections of a page, for search, with the ids its HTML gives their headings.
+fn sections(
+	document: &nml_document::Document,
+	html: &nml_html::Template,
+	file_of: impl Fn(&Url) -> Option<String>,
+) -> Vec<nml_workspace::StoredSection> {
+	let anchors: HashMap<_, _> = html.anchors.iter().cloned().collect();
+	(document.sections().into_iter())
+		.filter_map(|section| {
+			let root = section.token.root();
+			let source = root.source();
+			let path = file_of(source.location())?;
+			let line = source
+				.position(root.start(), nml_source::Encoding::Utf8)
+				.map_or(0, |position| position.line);
+			Some(nml_workspace::StoredSection {
+				anchor: section.heading.and_then(|id| anchors.get(&id).cloned()),
+				title: section.title,
+				text: section.text,
+				path,
+				line,
+			})
+		})
+		.collect()
+}
 
 /// The exported variables of a unit, with their values as written.
 fn variables(exports: &[Export]) -> Vec<(String, String)> {

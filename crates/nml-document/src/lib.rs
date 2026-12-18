@@ -9,6 +9,7 @@ pub use document::Document;
 pub use document::DocumentBuilder;
 pub use document::Draft;
 pub use document::Listener;
+pub use document::Section;
 pub use document::Task;
 pub use document::progress_label;
 pub use element::Alignment;

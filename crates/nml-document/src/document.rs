@@ -161,6 +161,93 @@ impl Document {
 	}
 }
 
+/// A part of a document for search: what is before its first heading, or a heading and what
+/// follows it up to the next heading.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Section {
+	/// Its heading, or `None` for what is before the first one.
+	pub heading: Option<ElementId>,
+	/// The heading's text, on one line; empty before the first heading.
+	pub title: String,
+	/// Its text, code included, without markup, on one line. Sidebars are left out.
+	pub text: String,
+	/// The heading, or the document's root.
+	pub token: Token,
+}
+
+impl Document {
+	/// The document cut at its headings, in order. What is before the first heading is a
+	/// section only if it has text.
+	pub fn sections(&self) -> Vec<Section> {
+		let root = self.get(self.root);
+		let mut sections = vec![Section {
+			heading: None,
+			title: String::new(),
+			text: String::new(),
+			token: root.token.clone(),
+		}];
+		self.collect_sections(self.root, &mut sections);
+		for section in &mut sections {
+			section.text = section
+				.text
+				.split_whitespace()
+				.collect::<Vec<_>>()
+				.join(" ");
+		}
+		if sections[0].text.is_empty() {
+			sections.remove(0);
+		}
+		sections
+	}
+
+	fn collect_sections(&self, id: ElementId, sections: &mut Vec<Section>) {
+		for child in &self.get(id).children {
+			let element = self.get(*child);
+			let text = &mut sections.last_mut().unwrap().text;
+			match &element.kind {
+				ElementKind::Heading { .. } => {
+					let title = self.text(*child);
+					sections.push(Section {
+						heading: Some(*child),
+						title: title.split_whitespace().collect::<Vec<_>>().join(" "),
+						text: String::new(),
+						token: element.token.clone(),
+					});
+					continue;
+				}
+				ElementKind::Layout(crate::LayoutKind::Sidebar)
+				| ElementKind::Raw { .. }
+				| ElementKind::TaskState { .. } => continue,
+				ElementKind::Text(content) => text.push_str(content),
+				ElementKind::LineBreak => text.push(' '),
+				ElementKind::Code { code, .. } => text.push_str(code),
+				ElementKind::CodeBlock { code, .. } => {
+					text.push(' ');
+					text.push_str(code);
+				}
+				_ => {}
+			}
+			self.collect_sections(*child, sections);
+			let inline = matches!(
+				element.kind,
+				ElementKind::Text(_)
+					| ElementKind::Style(_)
+					| ElementKind::Code { .. }
+					| ElementKind::Link { .. }
+					| ElementKind::Reference { .. }
+					| ElementKind::Slot(_)
+					| ElementKind::FootnoteRef { .. }
+					| ElementKind::Timestamp { .. }
+					| ElementKind::Anchor
+			);
+			// Blocks are apart from their neighbours.
+			if !inline {
+				sections.last_mut().unwrap().text.push(' ');
+			}
+		}
+	}
+}
+
 /// A task of a document: a list item with a checkbox, or a heading with a state.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Task {
