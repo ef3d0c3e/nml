@@ -10,6 +10,7 @@ use nml_diagnostics::Diagnostic;
 use nml_diagnostics::Localizer;
 
 mod agenda;
+mod find;
 mod serve;
 mod spell;
 
@@ -52,6 +53,31 @@ enum Command {
 		#[arg(long)]
 		days: Option<i64>,
 	},
+	/// Search the text of the workspace's pages: each section that has every word, the best
+	/// first, as `path:line:column: Page › Heading: text`.
+	Search {
+		/// The words to search for; the last can be the start of a word.
+		#[arg(required = true)]
+		query: Vec<String>,
+		/// The workspace root, which holds `nml.toml`.
+		#[arg(long, default_value = ".")]
+		root: PathBuf,
+		/// At most this many results.
+		#[arg(long, default_value_t = 50)]
+		limit: usize,
+		/// Print the results as JSON.
+		#[arg(long)]
+		json: bool,
+	},
+	/// List the workspace's pages: path, title, tags and categories, separated by tabs.
+	Pages {
+		/// The workspace root, which holds `nml.toml`.
+		#[arg(default_value = ".")]
+		root: PathBuf,
+		/// Print the pages as JSON.
+		#[arg(long)]
+		json: bool,
+	},
 	/// Check the spelling and grammar of the workspace's pages, with the checker of
 	/// `[spell]`.
 	Spell {
@@ -87,6 +113,13 @@ fn main() -> ExitCode {
 		Command::Serve { root, port, open } => serve::serve(&root, port, open),
 		Command::Tangle { root } => tangle(root),
 		Command::Spell { root, files } => spell::spell(&root, &files),
+		Command::Search {
+			query,
+			root,
+			limit,
+			json,
+		} => find::search(&root, &query, limit, json),
+		Command::Pages { root, json } => find::pages(&root, json),
 		Command::Agenda { root, all, days } => agenda::agenda(&root, all, days),
 		Command::Lsp => match nml_lsp::run_stdio() {
 			Ok(()) => ExitCode::SUCCESS,

@@ -50,6 +50,29 @@ nml agenda [root] [--all] [--days N]
 
 Prints the [[tasks#agenda|agenda]] of the workspace: its open tasks, grouped as overdue, today, the next 7 days, later and undated. `--all` adds the tasks done, and `--days N` keeps those due within `N` days, overdue ones included. It updates the workspace's index first, without writing pages.
 
+## nml search {#search}
+
+```sh
+nml search [--root <root>] [--limit N] [--json] <words...>
+```
+
+Searches the text of the workspace's pages. A result is a section: a heading and what follows it, up to the next heading, or the text before a page's first heading. A section matches if it has every word, the last also as the start of a word; case and accents do not count. The best come first: words in headings, then in the page's title, weigh more than words in the text. `--limit` keeps the first `N` (50 by default).
+
+Each result is a line, `path:line:column: Page › Heading: text`, the format of `grep --vimgrep`, so that editors and pickers jump to the heading. `--json` prints a list of `{ path, line, page, pageTitle, title, anchor, url, snippet }` instead: `path` and `line` (from 1) are where the section starts, in an included file if it is there; `page` is the page that shows it, and `url` its address in the output, with the heading's anchor. It fails if nothing matches, and updates the workspace's index first, without writing pages.
+
+```sh
+# Open a result in Neovim, picked with fzf.
+nml search parser | fzf --ansi | cut -d: -f1,2 | sed 's/:/ +/' | xargs -o nvim
+```
+
+## nml pages {#pages}
+
+```sh
+nml pages [root] [--json]
+```
+
+Lists the workspace's pages, a line each: the path, the title, the [[variables#tags|tags]] and the categories, separated by tabs. `--json` prints a list of `{ path, name, title, url, tags, categories }`, where `name` is the page's name in references. It updates the workspace's index first, without writing pages.
+
 ## nml spell {#spell}
 
 ```sh

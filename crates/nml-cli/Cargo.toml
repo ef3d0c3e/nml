@@ -22,6 +22,7 @@ nml-preview.workspace = true
 nml-lang.workspace = true
 nml-source.workspace = true
 nml-spell.workspace = true
+serde_json.workspace = true
 
 [lints]
 workspace = true
