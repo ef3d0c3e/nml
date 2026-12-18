@@ -3829,3 +3829,207 @@ fn the_example_todo_app() {
 	// The form was emptied once submitted.
 	assert_eq!(lines[7], "New: ");
 }
+
+/// The edits of a workspace edit, applied to the workspace's files as they are on disk: the
+/// files' new contents by workspace path, and the files moved.
+fn apply_edit(
+	root: &Path,
+	edit: &serde_json::Value,
+) -> (
+	std::collections::BTreeMap<String, String>,
+	Vec<(String, String)>,
+) {
+	let path_of = |uri: &str| {
+		let path = Url::parse(uri).unwrap().to_file_path().unwrap();
+		path.strip_prefix(root)
+			.unwrap()
+			.to_string_lossy()
+			.to_string()
+	};
+	let mut files = std::collections::BTreeMap::new();
+	let mut moves = Vec::new();
+	for operation in edit["documentChanges"].as_array().unwrap() {
+		if operation["kind"] == "rename" {
+			moves.push((
+				path_of(operation["oldUri"].as_str().unwrap()),
+				path_of(operation["newUri"].as_str().unwrap()),
+			));
+			continue;
+		}
+		let path = path_of(operation["textDocument"]["uri"].as_str().unwrap());
+		let text = fs::read_to_string(root.join(&path)).unwrap();
+		let source = Source::new(Url::parse("file:///x").unwrap(), text.clone(), 0);
+		let mut edits: Vec<(usize, usize, String)> =
+			(operation["edits"].as_array().unwrap().iter())
+				.map(|edit| {
+					let offset = |key: &str| {
+						let p = &edit["range"][key];
+						let position = nml_source::Position::new(
+							p["line"].as_u64().unwrap() as usize,
+							p["character"].as_u64().unwrap() as usize,
+						);
+						source.offset(position, Encoding::Utf16).unwrap()
+					};
+					(
+						offset("start"),
+						offset("end"),
+						edit["newText"].as_str().unwrap().to_string(),
+					)
+				})
+				.collect();
+		edits.sort_by_key(|edit| std::cmp::Reverse(edit.0));
+		let mut text = text;
+		for (start, end, new) in edits {
+			text.replace_range(start..end, &new);
+		}
+		files.insert(path, text);
+	}
+	(files, moves)
+}
+
+fn rename_request(
+	client: &Client,
+	url: &Url,
+	line: u32,
+	character: u32,
+	name: &str,
+) -> std::result::Result<serde_json::Value, String> {
+	let params = lsp_types::RenameParams {
+		text_document_position: at(url, line, character),
+		new_name: name.into(),
+		work_done_progress_params: Default::default(),
+	};
+	let request = Request::new(
+		RequestId::from(7),
+		Rename::METHOD.into(),
+		serde_json::to_value(params).unwrap(),
+	);
+	client.connection.sender.send(request.into()).unwrap();
+	let response = client
+		.next(|message| matches!(message, Message::Response(r) if r.id == RequestId::from(7)));
+	let Message::Response(response) = response else {
+		unreachable!()
+	};
+	response.response_result.map_err(|error| error.message)
+}
+
+#[test]
+fn renames_symbols_and_their_references() {
+	let workspace = Workspace::new(
+		"rename-symbol",
+		&[
+			("nml.toml", ""),
+			("a.nml", "# Intro {#intro}\n\nSee [[intro]].\n"),
+			(
+				"b.nml",
+				"# B\n\n[[a#intro]] and [[#intro]] and [[b#]].\n\n# Other {#other}\n",
+			),
+		],
+	);
+	let client = Client::start(Some(&workspace.0));
+	let b = Url::from_file_path(workspace.0.join("b.nml")).unwrap();
+	client.open(&b, &fs::read_to_string(workspace.0.join("b.nml")).unwrap());
+	let edit = rename_request(&client, &b, 2, 5, "start").unwrap();
+	let (files, moves) = apply_edit(&workspace.0, &edit);
+	assert!(moves.is_empty());
+	assert_eq!(files["a.nml"], "# Intro {#start}\n\nSee [[start]].\n");
+	assert_eq!(
+		files["b.nml"],
+		"# B\n\n[[a#start]] and [[#start]] and [[b#]].\n\n# Other {#other}\n"
+	);
+
+	// From its declaration too; a name taken is refused.
+	let error = rename_request(&client, &b, 4, 11, "intro").unwrap_err();
+	assert!(error.contains("already named `intro`"), "{error}");
+	let error = rename_request(&client, &b, 4, 11, "two words").unwrap_err();
+	assert!(error.contains("is not a name"), "{error}");
+}
+
+#[test]
+fn renames_pages_with_their_files() {
+	let workspace = Workspace::new(
+		"rename-page",
+		&[
+			("nml.toml", ""),
+			("notes/a.nml", "# A {#top}\n\n:include ../parts/p\n"),
+			("parts/p.nml", "Part.\n"),
+			("b.nml", "# B\n\n[[a#]] and [[a#top]].\n"),
+			("c.nml", ":set nml.reference_key = see\n\n# C\n"),
+			("d.nml", "# D\n\n[[see#]]\n"),
+		],
+	);
+	let client = Client::start(Some(&workspace.0));
+	let b = Url::from_file_path(workspace.0.join("b.nml")).unwrap();
+	client.open(&b, &fs::read_to_string(workspace.0.join("b.nml")).unwrap());
+	let edit = rename_request(&client, &b, 2, 3, "alpha").unwrap();
+	let (files, moves) = apply_edit(&workspace.0, &edit);
+	assert_eq!(
+		moves,
+		[("notes/a.nml".to_string(), "notes/alpha.nml".to_string())]
+	);
+	assert_eq!(files["b.nml"], "# B\n\n[[alpha#]] and [[alpha#top]].\n");
+
+	let d = Url::from_file_path(workspace.0.join("d.nml")).unwrap();
+	client.open(&d, &fs::read_to_string(workspace.0.join("d.nml")).unwrap());
+	let error = rename_request(&client, &d, 2, 3, "other").unwrap_err();
+	assert!(error.contains("nml.reference_key"), "{error}");
+}
+
+#[test]
+fn moved_files_keep_their_references() {
+	let workspace = Workspace::new(
+		"rename-files",
+		&[
+			("nml.toml", "[[module]]\nname = \"lib\"\nroot = \"lib\"\n"),
+			(
+				"notes/a.nml",
+				":import lib.util\n\n# A\n\n:include ../parts/p\n\n![Logo](../img/logo.png)\n",
+			),
+			("parts/p.nml", "Part.\n"),
+			("img/logo.png", "png"),
+			("lib/util.nml", "Util.\n"),
+			("b.nml", "# B\n\n:include /parts/p.nml\n\n[[a#]]\n"),
+		],
+	);
+	let client = Client::start(Some(&workspace.0));
+	let file_uri = |path: &str| {
+		Url::from_file_path(workspace.0.join(path))
+			.unwrap()
+			.to_string()
+	};
+	let will_rename = |moves: &[(&str, &str)]| {
+		let files: Vec<_> = (moves.iter())
+			.map(
+				|(old, new)| serde_json::json!({ "oldUri": file_uri(old), "newUri": file_uri(new) }),
+			)
+			.collect();
+		client.request(
+			"workspace/willRenameFiles",
+			serde_json::json!({ "files": files }),
+		)
+	};
+	// An included file, an image, and a module move: the paths to them follow.
+	let edit = will_rename(&[
+		("parts/p.nml", "shared/part.nml"),
+		("img", "media"),
+		("lib/util.nml", "lib/tools/util.nml"),
+	]);
+	let (files, _) = apply_edit(&workspace.0, &edit);
+	assert_eq!(
+		files["notes/a.nml"],
+		":import lib.tools.util\n\n# A\n\n:include ../shared/part\n\n![Logo](../media/logo.png)\n"
+	);
+	assert_eq!(
+		files["b.nml"],
+		"# B\n\n:include /shared/part.nml\n\n[[a#]]\n"
+	);
+
+	// A page moves: its name changes, and its own relative paths.
+	let edit = will_rename(&[("notes/a.nml", "z.nml")]);
+	let (files, _) = apply_edit(&workspace.0, &edit);
+	assert_eq!(files["b.nml"], "# B\n\n:include /parts/p.nml\n\n[[z#]]\n");
+	assert_eq!(
+		files["notes/a.nml"],
+		":import lib.util\n\n# A\n\n:include parts/p\n\n![Logo](img/logo.png)\n"
+	);
+}

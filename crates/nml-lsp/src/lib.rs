@@ -15,6 +15,7 @@ mod lua;
 mod luals;
 mod navigate;
 mod proxy;
+mod rename;
 mod runs;
 mod screen;
 mod search;
@@ -186,6 +187,23 @@ pub fn run(connection: Connection) -> Result<()> {
 		references_provider: Some(OneOf::Left(true)),
 		// For Lua, from LuaLS.
 		rename_provider: Some(OneOf::Left(true)),
+		// Files moved by the editor: references and paths to them are written again.
+		workspace: Some(lsp_types::WorkspaceServerCapabilities {
+			workspace_folders: None,
+			file_operations: Some(lsp_types::WorkspaceFileOperationsServerCapabilities {
+				will_rename: Some(lsp_types::FileOperationRegistrationOptions {
+					filters: vec![lsp_types::FileOperationFilter {
+						scheme: Some("file".into()),
+						pattern: lsp_types::FileOperationPattern {
+							glob: "**/*".into(),
+							matches: None,
+							options: None,
+						},
+					}],
+				}),
+				..Default::default()
+			}),
+		}),
 		document_highlight_provider: Some(OneOf::Left(true)),
 		document_symbol_provider: Some(OneOf::Left(true)),
 		semantic_tokens_provider: Some(SemanticTokensServerCapabilities::SemanticTokensOptions(
@@ -519,8 +537,15 @@ impl Server {
 	fn request(&mut self, request: lsp_server::Request) -> Result<serde_json::Value> {
 		match request.method.as_str() {
 			// Only Lua has these, from LuaLS.
+			Rename::METHOD => {
+				let params = serde_json::from_value(request.params)?;
+				Ok(serde_json::to_value(self.rename(params)?)?)
+			}
+			lsp_types::request::WillRenameFiles::METHOD => {
+				let params = serde_json::from_value(request.params)?;
+				Ok(serde_json::to_value(self.will_rename_files(params)?)?)
+			}
 			SignatureHelpRequest::METHOD
-			| Rename::METHOD
 			| DocumentHighlightRequest::METHOD
 			| DocumentSymbolRequest::METHOD => Ok(serde_json::Value::Null),
 			SemanticTokensFullRequest::METHOD => {

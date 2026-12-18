@@ -33,7 +33,7 @@ use crate::convert;
 use crate::find;
 
 /// What is under the cursor, for navigation.
-enum Subject {
+pub(crate) enum Subject {
 	/// A reference `[[…]]`, and the token of its target.
 	Reference(SymbolRef, Token),
 	/// The name of an exported symbol, where it is declared.
@@ -60,7 +60,7 @@ impl Server {
 	}
 
 	/// What is under the cursor: the innermost match that navigation knows.
-	fn subject(&self, position: &TextDocumentPositionParams) -> Result<Option<Subject>> {
+	pub(crate) fn subject(&self, position: &TextDocumentPositionParams) -> Result<Option<Subject>> {
 		let Some((analysis, offset, url)) = self.analysis(position)? else {
 			return Ok(None);
 		};
@@ -171,7 +171,7 @@ impl Server {
 
 	/// Resolves a reference written in the document, as the link stage would: in the
 	/// document itself for `[[name]]`, in the index otherwise.
-	fn resolve(
+	pub(crate) fn resolve(
 		&self,
 		analysis: &Analysis,
 		target: &SymbolRef,

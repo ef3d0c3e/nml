@@ -15,6 +15,8 @@
  * **Hover**: what the syntax under the cursor does, what a reference points to, a variable's value, a module's documentation.
  * **Workspace symbols**: the files, what references can point to, and the exported variables of the workspace, for pickers (`workspace/symbol`); nml-nvim picks among them with `:NmlSymbols`.
  * **Go to definition** and **references**: of headings, figures and anchors, of variables, of imported modules and of the syntax they define.
+ * **Rename**: a heading's, figure's or anchor's name, from where it is declared or from a reference to it, writes every reference to it again. On a reference to a page, `[[page#]]`, it renames the page: its file, and the references that name it (a page named by `nml.reference_key` is renamed there). The rename is refused if the new name is taken, or a file changed since it was saved.
+ * **Moving files**: when the editor moves or renames files (a file explorer such as oil.nvim, or `vim.lsp.util.rename` in Neovim), the references to a moved page, and the `:include`, `:import` and media paths to moved files, are written again, as are the moved pages' own relative paths.
  * **Semantic highlighting**, inlay hints (the numbers of references) and code actions.
  * **Lua**: in `:lua` code, completion, hover and diagnostics come from [LuaLS](https://github.com/LuaLS/lua-language-server), with the NML API declared, when it is installed. NML finds it on the `PATH`, or where `NML_LUALS` says.
  * **Outline**: folding of sections, blocks and lists; promoting, demoting and moving a heading's section.

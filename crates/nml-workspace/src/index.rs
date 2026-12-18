@@ -638,6 +638,35 @@ impl Index {
 	}
 
 	/// The paths of the units that have this parse-time dependency.
+	/// The references that name a unit (`[[unit#name]]`, `[[unit#]]`): the path of the unit
+	/// each is in, where it is written, and the name it targets.
+	pub fn uses_of_unit(&self, unit: &str) -> Result<Vec<(String, Range<usize>, String)>> {
+		let mut statement = self.connection.prepare(
+			"SELECT units.path, uses.start, uses.end, uses.target_name FROM uses
+			JOIN units ON units.id = uses.unit
+			WHERE uses.scope = 'unit' AND uses.target_unit = ?1
+			ORDER BY units.path, uses.start",
+		)?;
+		let uses = statement
+			.query_map([unit], |row| {
+				Ok((row.get(0)?, offset(row, 1)?..offset(row, 2)?, row.get(3)?))
+			})?
+			.collect::<rusqlite::Result<_>>()?;
+		Ok(uses)
+	}
+
+	/// The units that show a file of the workspace, such as an image.
+	pub fn asset_users(&self, path: &str) -> Result<Vec<String>> {
+		let mut statement = self.connection.prepare(
+			"SELECT DISTINCT units.path FROM assets JOIN units ON units.id = assets.unit
+			WHERE assets.path = ?1 ORDER BY units.path",
+		)?;
+		let paths = statement
+			.query_map([path], |row| row.get(0))?
+			.collect::<rusqlite::Result<_>>()?;
+		Ok(paths)
+	}
+
 	pub fn dependents(&self, dependency: &Dependency) -> Result<Vec<String>> {
 		let (kind, value) = encode_dependency(dependency);
 		let mut statement = self.connection.prepare(
