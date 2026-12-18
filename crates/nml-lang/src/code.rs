@@ -148,6 +148,7 @@ pub(crate) fn add(language: &mut Language) -> Result<(), RuleError> {
 		let attributes = Attributes {
 			id: reference.as_ref().map(|r| r.content().to_string()),
 			classes: Vec::new(),
+			data: Vec::new(),
 		};
 		lower.builder.open_with(kind, m.token.clone(), attributes);
 		lower.capture(m, "title");
@@ -394,6 +395,7 @@ fn lower_listing(lower: &mut Lower<'_, '_>, m: &RuleMatch) {
 	let attributes = Attributes {
 		id: reference.as_ref().map(|r| r.content().to_string()),
 		classes: Vec::new(),
+		data: Vec::new(),
 	};
 	lower.builder.open_with(kind, m.token.clone(), attributes);
 	lower.capture(m, "title");

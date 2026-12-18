@@ -275,6 +275,7 @@ fn lower_run(lower: &mut Lower<'_, '_>, m: &RuleMatch) {
 		let attributes = Attributes {
 			id: None,
 			classes: vec![OUTPUT_CLASS.into()],
+			data: Vec::new(),
 		};
 		lower.builder.open_with(kind, m.token.clone(), attributes);
 		lower.builder.close();

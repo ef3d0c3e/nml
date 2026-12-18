@@ -70,6 +70,42 @@ pub struct Screen {
 	pub blocks: Vec<Block>,
 	pub links: Vec<Link>,
 	pub code: Vec<Code>,
+	/// Where the elements with data are, innermost first where they nest.
+	pub regions: Vec<Region>,
+	/// The fields of forms, in order.
+	pub fields: Vec<Field>,
+}
+
+/// A field of a form: its value is shown as it is, from `line` and `start` to `end_line` and
+/// `end` (a byte column of that line, excluded), for the editor to edit it there. A
+/// multiline field's lines start at the start of a line, after its label's line.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Field {
+	pub form: String,
+	pub name: String,
+	pub multiline: bool,
+	pub line: usize,
+	pub start: usize,
+	pub end_line: usize,
+	pub end: usize,
+}
+
+/// Where an element with data (`Attributes::data`) is shown: from `line` and `start` to
+/// `end_line` and `end`, a byte column of that line. A block takes whole lines.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Region {
+	pub element: ElementId,
+	pub line: usize,
+	pub start: usize,
+	pub end_line: usize,
+	pub end: usize,
+}
+
+impl Region {
+	/// Whether the position is in the region.
+	pub fn contains(&self, line: usize, column: usize) -> bool {
+		(line, column) >= (self.line, self.start) && (line, column) < (self.end_line, self.end)
+	}
 }
 
 /// Text in a highlight group: `Heading1`, `Bold`, `Link`, `CalloutNote`, …
@@ -221,6 +257,7 @@ impl Writer<'_> {
 		// The highlight each group of the line is in, to extend it.
 		let mut open: HashMap<&'static str, usize> = HashMap::new();
 		let mut link: Option<(usize, Rc<str>)> = None;
+		let mut data: Option<(usize, ElementId)> = None;
 		for segment in line {
 			let start = text.len();
 			text.push_str(&segment.text);
@@ -252,6 +289,22 @@ impl Writer<'_> {
 						});
 					}
 				}
+			}
+			match (segment.style.data, &mut data) {
+				(Some(element), Some((index, open))) if element == *open => {
+					self.screen.regions[*index].end = end;
+				}
+				(Some(element), _) => {
+					data = Some((self.screen.regions.len(), element));
+					self.screen.regions.push(Region {
+						element,
+						line: number,
+						start,
+						end_line: number,
+						end,
+					});
+				}
+				(None, _) => data = None,
 			}
 			match (&segment.style.link, &link) {
 				(Some(target), Some((index, open))) if target == open => {
@@ -317,6 +370,32 @@ impl Writer<'_> {
 	}
 
 	fn block(&mut self, id: ElementId) {
+		let start = self.screen.lines.len();
+		self.block_content(id);
+		self.region(id, start);
+	}
+
+	/// Records where an element with data was laid out: the lines from `start`.
+	fn region(&mut self, id: ElementId, start: usize) {
+		let end = self.screen.lines.len();
+		if self.document.get(id).attributes.data.is_empty() || end == start {
+			return;
+		}
+		// Up to the end of its last line, blank lines it ends with left out.
+		let mut last = end - 1;
+		while last > start && self.screen.lines[last].trim().is_empty() {
+			last -= 1;
+		}
+		self.screen.regions.push(Region {
+			element: id,
+			line: start,
+			start: 0,
+			end_line: last,
+			end: self.screen.lines[last].len().max(1),
+		});
+	}
+
+	fn block_content(&mut self, id: ElementId) {
 		let document = self.document;
 		let element = document.get(id);
 		// A list in a list item follows the item's text.
@@ -397,6 +476,13 @@ impl Writer<'_> {
 			} => self.table(id, alignments, *header_rows, *number),
 			ElementKind::List(kind) => self.list(id, *kind),
 			ElementKind::Footnotes => self.footnotes(id),
+			ElementKind::Field {
+				form,
+				name,
+				label,
+				multiline,
+				value,
+			} => self.field(form, name, label.as_deref(), *multiline, value),
 			ElementKind::Raw {
 				content,
 				block: true,
@@ -413,10 +499,35 @@ impl Writer<'_> {
 		self.gap = true;
 	}
 
+	/// The children of a block, one after the other. Inline children between blocks, which
+	/// scripts' elements can have (a list item of text), flow together as a paragraph.
 	fn blocks(&mut self, id: ElementId) {
-		for (child, _) in self.document.children(id) {
-			self.block(child);
+		let document = self.document;
+		let mut inline: Vec<ElementId> = Vec::new();
+		let flush = |writer: &mut Self, inline: &mut Vec<ElementId>| {
+			if inline.is_empty() {
+				return;
+			}
+			if writer.gap {
+				writer.blank();
+			}
+			writer.gap = false;
+			let mut items = Vec::new();
+			for child in inline.drain(..) {
+				writer.inline_element(child, &Style::default(), &mut items);
+			}
+			writer.flow(items);
+			writer.gap = true;
+		};
+		for (child, element) in document.children(id) {
+			if element.kind.is_block() {
+				flush(self, &mut inline);
+				self.block(child);
+			} else {
+				inline.push(child);
+			}
 		}
+		flush(self, &mut inline);
 	}
 
 	/// The inline content of an element's children.
@@ -437,6 +548,13 @@ impl Writer<'_> {
 			for (child, _) in document.children(id) {
 				self.inline_element(child, style, out);
 			}
+		};
+		let data_style;
+		let style = if document.get(id).attributes.data.is_empty() {
+			style
+		} else {
+			data_style = style.with_data(id);
+			&data_style
 		};
 		match &document.get(id).kind {
 			ElementKind::Text(content) => out.push(text(content, style.clone())),
@@ -873,11 +991,74 @@ impl Writer<'_> {
 				first.push(Segment::plain(" "));
 			}
 			let rest = vec![Segment::plain(" ".repeat(line_width(&first)))];
+			let start = self.screen.lines.len();
 			self.push_prefix(first, rest);
 			self.blocks(item);
 			self.pop_prefix();
+			self.region(item, start);
 			self.gap = false;
 		}
+	}
+
+	/// A field: `label: value` on a line, or its label, then its value's lines. The value is
+	/// written as it is, not wrapped, for the editor to edit it in place.
+	fn field(&mut self, form: &str, name: &str, label: Option<&str>, multiline: bool, value: &str) {
+		let label_style = Style::default().with("FieldLabel");
+		let value_style = Style::default().with("Field");
+		let label = label.map(|label| format!("{label}:"));
+		let mut field = Field {
+			form: form.to_string(),
+			name: name.to_string(),
+			multiline,
+			line: 0,
+			start: 0,
+			end_line: 0,
+			end: 0,
+		};
+		if multiline {
+			if let Some(label) = label {
+				self.emit(vec![Segment::new(label, label_style)]);
+			}
+			// The value's lines, from the start of the line: no prefix of a container.
+			field.line = self.screen.lines.len();
+			for line in value.split('\n') {
+				self.raw_line(line, &value_style);
+			}
+		} else {
+			let mut segments = Vec::new();
+			if let Some(label) = label {
+				segments.push(Segment::new(label, label_style));
+				segments.push(Segment::plain(" "));
+			}
+			let value = value.replace('\n', " ");
+			segments.push(Segment::new(value, value_style));
+			self.emit(segments);
+			field.line = self.screen.lines.len() - 1;
+			let line = &self.screen.lines[field.line];
+			let value_start = (self.screen.highlights.iter().rev())
+				.find(|h| h.line == field.line && h.group == "Field")
+				.map_or(line.len(), |h| h.start);
+			field.start = value_start;
+		}
+		field.end_line = self.screen.lines.len() - 1;
+		field.end = self.screen.lines[field.end_line].len();
+		self.screen.fields.push(field);
+	}
+
+	/// A line written as it is, from the start of the line, highlighted with `style`.
+	fn raw_line(&mut self, text: &str, style: &Style) {
+		let number = self.screen.lines.len();
+		if !text.is_empty() {
+			for &group in &style.groups {
+				self.screen.highlights.push(Highlight {
+					line: number,
+					start: 0,
+					end: text.len(),
+					group,
+				});
+			}
+		}
+		self.screen.lines.push(text.to_string());
 	}
 
 	fn footnotes(&mut self, id: ElementId) {
@@ -973,6 +1154,11 @@ impl Writer<'_> {
 				let style = match header {
 					true => Style::default().with("TableHeader"),
 					false => Style::default(),
+				};
+				// A row's data covers its cells' text.
+				let style = match document.get(child).attributes.data.is_empty() {
+					true => style,
+					false => style.with_data(child),
 				};
 				let mut inline = Vec::new();
 				self.flat(self.inline(cell, &style), &mut inline);

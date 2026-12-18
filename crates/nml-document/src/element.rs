@@ -141,6 +141,15 @@ pub enum ElementKind {
 		/// The item's number, where a numbered list's count changes.
 		value: Option<u64>,
 	},
+	/// A field of a form of an app's view: its value, which the editor edits in place. A
+	/// block, laid out as `label: value` on one line, or its label and then its lines.
+	Field {
+		form: String,
+		name: String,
+		label: Option<String>,
+		multiline: bool,
+		value: String,
+	},
 	/// How many of the tasks of its list item or heading are done: see
 	/// [`Document::progress`](crate::Document::progress). Shown as a count, or a percentage.
 	Progress {
@@ -257,6 +266,7 @@ impl ElementKind {
 		"list",
 		"list_item",
 		"progress",
+		"field",
 		"footnote_ref",
 		"footnotes",
 		"footnote",
@@ -277,6 +287,7 @@ impl ElementKind {
 			| ElementKind::Layout(_)
 			| ElementKind::Table { .. }
 			| ElementKind::List(_)
+			| ElementKind::Field { .. }
 			| ElementKind::Footnotes => true,
 			ElementKind::Raw { block, .. } | ElementKind::Rendered { block, .. } => *block,
 			_ => false,
@@ -313,6 +324,7 @@ impl ElementKind {
 			ElementKind::List(_) => "list",
 			ElementKind::ListItem { .. } => "list_item",
 			ElementKind::Progress { .. } => "progress",
+			ElementKind::Field { .. } => "field",
 			ElementKind::FootnoteRef { .. } => "footnote_ref",
 			ElementKind::Footnotes => "footnotes",
 			ElementKind::Footnote { .. } => "footnote",
@@ -575,6 +587,9 @@ pub struct Attributes {
 	/// The reference name (`{#name}`), which also becomes the HTML `id`.
 	pub id: Option<String>,
 	pub classes: Vec<String>,
+	/// Data for apps and scripts, by name: an app's view puts a message's id on its row.
+	/// HTML writes them as `data-name` attributes.
+	pub data: Vec<(String, String)>,
 }
 
 /// An element of the tree. Once written to a [`Document`](crate::Document), it does not
@@ -619,7 +634,7 @@ mod tests {
 
 	#[test]
 	fn names() {
-		assert_eq!(ElementKind::NAMES.len(), 32);
+		assert_eq!(ElementKind::NAMES.len(), 33);
 		assert!(ElementKind::NAMES.contains(&ElementKind::LineBreak.name()));
 		assert!(ElementKind::NAMES.contains(&ElementKind::Progress { percent: false }.name()));
 		assert!(ElementKind::NAMES.contains(&ElementKind::Caption.name()));

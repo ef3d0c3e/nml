@@ -133,6 +133,7 @@ const KINDS: &[(&str, &str)] = &[
 	("typst", "source, block"),
 	("line_break", ""),
 	("progress", "percent"),
+	("field", "form, name, label, multiline, value"),
 	("task_state", "keyword, done"),
 	("timestamp", "date, time, kind"),
 ];
@@ -167,6 +168,7 @@ const KINDS: &[(&str, &str)] = &[
 /// | `timestamp` | `date` (`YYYY-MM-DD`), `time` (`HH:MM`), `kind` (`date`, `deadline`, `scheduled`) |
 /// | `line_break` | a line break inside a paragraph |
 /// | `progress` | `percent`: how many tasks of its list item or heading are done, `[2/5]`, or as a percentage, `[40%]` |
+/// | `field` | `form`, `name`, `label`, `multiline`, `value`: a field of an app's form, which the editor edits in place in a view; a page shows it read only |
 ///
 /// Every kind takes `id` and `classes`. References, figures, numbered tables, listings and
 /// media, anchors and rendered images (`math`, `tex`, `graph`, `typst`) only work where the element goes into
@@ -445,6 +447,13 @@ pub(crate) fn build_with(kind: &str, spec: &Table, body: bool) -> mlua::Result<E
 			})
 		}
 		"line_break" => Content::Element(ElementKind::LineBreak),
+		"field" => Content::Element(ElementKind::Field {
+			form: required("form")?,
+			name: required("name")?,
+			label: text("label")?,
+			multiline: spec.get::<Option<bool>>("multiline")?.unwrap_or(false),
+			value: text("value")?.unwrap_or_default(),
+		}),
 		"progress" => Content::Element(ElementKind::Progress {
 			percent: spec.get::<Option<bool>>("percent")?.unwrap_or(false),
 		}),
@@ -532,6 +541,7 @@ pub(crate) fn build_with(kind: &str, spec: &Table, body: bool) -> mlua::Result<E
 		classes: spec
 			.get::<Option<Vec<String>>>("classes")?
 			.unwrap_or_default(),
+		data: data(spec)?,
 	};
 	Ok(Element {
 		content,
@@ -539,6 +549,33 @@ pub(crate) fn build_with(kind: &str, spec: &Table, body: bool) -> mlua::Result<E
 		children,
 		reference,
 	})
+}
+
+/// The `data` of an element: a table of names and values, which are kept as text. Sorted
+/// by name.
+fn data(spec: &Table) -> mlua::Result<Vec<(String, String)>> {
+	let Some(table) = spec.get::<Option<Table>>("data")? else {
+		return Ok(Vec::new());
+	};
+	let mut data = Vec::new();
+	for pair in table.pairs::<String, Value>() {
+		let (name, value) = pair?;
+		let value = match value {
+			Value::String(text) => text.to_str()?.to_string(),
+			Value::Integer(n) => n.to_string(),
+			Value::Number(n) => number_text(n),
+			Value::Boolean(b) => b.to_string(),
+			other => {
+				return Err(mlua::Error::runtime(format!(
+					"`data.{name}` is text, a number or a boolean, not a {}",
+					other.type_name()
+				)));
+			}
+		};
+		data.push((name, value));
+	}
+	data.sort();
+	Ok(data)
 }
 
 /// The reference name in `ref` of a figure, table, listing or medium, which is also its id.
@@ -561,7 +598,8 @@ fn reference_name(kind: &str, spec: &Table) -> mlua::Result<Option<String>> {
 	Ok(Some(name))
 }
 
-/// The rows of a table: the list part of `spec`, each a list of cells.
+/// The rows of a table: the list part of `spec`, each a list of cells, with `data` if the row
+/// has some.
 fn rows(spec: &Table) -> mlua::Result<Vec<Element>> {
 	let mut rows = Vec::new();
 	for row in spec.sequence_values::<Value>() {
@@ -589,10 +627,13 @@ fn rows(spec: &Table) -> mlua::Result<Vec<Element>> {
 				})
 			});
 		}
-		rows.push(Element {
+		let mut element = Element {
 			children: cells,
 			..leaf(ElementKind::TableRow)
-		});
+		};
+		// A row's `data`, as an element's.
+		element.attributes.data = data(&row)?;
+		rows.push(element);
 	}
 	Ok(rows)
 }
@@ -1175,6 +1216,21 @@ mod tests {
 			html.find("<main class=\"nml-main\">\n").unwrap() + "<main class=\"nml-main\">\n".len();
 		let end = html.find("</main>").unwrap();
 		html[start..end].to_string()
+	}
+
+	#[test]
+	fn data_attributes() {
+		assert_eq!(
+			body(
+				":lua`nml.element('bold', {data = {uid = 42, Kind = 'msg', seen = true, x = 1.5}, 'a'})`"
+			),
+			"<p><strong data-kind=\"msg\" data-seen=\"true\" data-uid=\"42\" data-x=\"1.5\">a</strong></p>\n"
+		);
+		let compiled = compile(":lua`nml.element('bold', {data = {uid = {}}, 'a'})`");
+		assert!(
+			format!("{:?}", compiled.diagnostics)
+				.contains("`data.uid` is text, a number or a boolean")
+		);
 	}
 
 	#[test]

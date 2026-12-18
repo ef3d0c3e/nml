@@ -28,9 +28,16 @@ fn document(text: &str) -> Document {
 	compiled.unit.document
 }
 
+thread_local! {
+	/// The document last laid out, for tests that look at its elements.
+	static REGION_DOCUMENT: std::cell::RefCell<Option<Document>> = const { std::cell::RefCell::new(None) };
+}
+
 fn screen_with(text: &str, width: usize, image: ImageSize<'_>) -> Screen {
 	let document = document(text);
-	layout(&document, &HashMap::new(), &Options { width, image })
+	let screen = layout(&document, &HashMap::new(), &Options { width, image });
+	REGION_DOCUMENT.with(|kept| *kept.borrow_mut() = Some(document));
+	screen
 }
 
 fn screen(text: &str, width: usize) -> Screen {
@@ -231,4 +238,93 @@ fn inline_math_in_its_line() {
 	let screen = screen_with("$x$", 10, &|_, _| Some((20, 1)));
 	assert_eq!(screen.lines, ["x"]);
 	assert!(screen.images.is_empty());
+}
+
+#[test]
+fn regions_of_elements_with_data() {
+	use nml_document::Attributes;
+	use nml_document::DocumentBuilder;
+	use nml_document::ListKind;
+	use nml_document::Style as TextStyle;
+	use nml_source::Token;
+
+	let source = Arc::new(Source::new(
+		Url::parse("file:///view").unwrap(),
+		String::new(),
+		0,
+	));
+	let token = Token::new(source.clone(), 0..0);
+	let with = |name: &str, value: &str| Attributes {
+		data: vec![(name.into(), value.into())],
+		..Attributes::default()
+	};
+	let mut builder = DocumentBuilder::new(source);
+	let text = |builder: &mut DocumentBuilder, text: &str| {
+		builder.leaf(ElementKind::Text(text.into()), token.clone());
+	};
+	builder.open(
+		ElementKind::List(ListKind::Bullet { style: None }),
+		token.clone(),
+	);
+	builder.open_with(
+		ElementKind::ListItem {
+			checkbox: None,
+			value: None,
+		},
+		token.clone(),
+		with("uid", "1"),
+	);
+	builder.open(ElementKind::Paragraph, token.clone());
+	text(&mut builder, "First message");
+	builder.close();
+	builder.close();
+	builder.open(
+		ElementKind::ListItem {
+			checkbox: None,
+			value: None,
+		},
+		token.clone(),
+	);
+	builder.open(ElementKind::Paragraph, token.clone());
+	text(&mut builder, "No data, but ");
+	builder.open_with(
+		ElementKind::Style(TextStyle::Bold),
+		token.clone(),
+		with("uid", "3"),
+	);
+	text(&mut builder, "this");
+	builder.close();
+	text(&mut builder, " has");
+	builder.close();
+	builder.close();
+	builder.close();
+	let document = builder.finish();
+	let screen = layout(
+		&document,
+		&HashMap::new(),
+		&Options {
+			width: 40,
+			image: &|_, _| None,
+		},
+	);
+
+	let found: Vec<(String, String)> = (screen.regions.iter())
+		.map(|region| {
+			let (name, value) = &document.get(region.element).attributes.data[0];
+			let text = &screen.lines[region.line][region.start..region.end];
+			(format!("{name}={value}"), text.to_string())
+		})
+		.collect();
+	assert_eq!(
+		found,
+		[
+			("uid=1".to_string(), "• First message".to_string()),
+			("uid=3".to_string(), "this".to_string()),
+		],
+		"{:#?}",
+		screen.lines
+	);
+	let item = screen.regions[0];
+	assert!(item.contains(item.line, 0));
+	assert!(!item.contains(item.line + 1, 0));
 }

@@ -56,6 +56,7 @@ pub(crate) fn lower(lower: &mut Lower<'_, '_>, m: &RuleMatch) -> (Attributes, Op
 	let attributes = Attributes {
 		id: reference.as_ref().map(|r| r.content().to_string()),
 		classes,
+		data: Vec::new(),
 	};
 	(attributes, reference)
 }

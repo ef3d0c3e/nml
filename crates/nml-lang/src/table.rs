@@ -339,6 +339,7 @@ fn lower_table(lower: &mut Lower<'_, '_>, m: &RuleMatch) {
 	let attributes = Attributes {
 		id,
 		classes: Vec::new(),
+		data: Vec::new(),
 	};
 	lower.builder.open_with(kind, m.token.clone(), attributes);
 	if let Some(caption) = caption {

@@ -228,6 +228,7 @@ fn lower_fenced(lower: &mut Lower<'_, '_>, m: &RuleMatch, command: &str, languag
 	let attributes = Attributes {
 		id: reference.as_ref().map(|r| r.content().to_string()),
 		classes: Vec::new(),
+		data: Vec::new(),
 	};
 	lower
 		.builder

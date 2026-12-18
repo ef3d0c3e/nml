@@ -12,6 +12,8 @@ pub(crate) struct Style {
 	pub link: Option<Rc<str>>,
 	/// The image drawn over the text, one row high: inline math.
 	pub image: Option<nml_document::ElementId>,
+	/// The innermost element with data the text is part of.
+	pub data: Option<nml_document::ElementId>,
 }
 
 impl Style {
@@ -24,6 +26,12 @@ impl Style {
 	pub fn with_image(&self, image: nml_document::ElementId) -> Style {
 		let mut style = self.clone();
 		style.image = Some(image);
+		style
+	}
+
+	pub fn with_data(&self, element: nml_document::ElementId) -> Style {
+		let mut style = self.clone();
+		style.data = Some(element);
 		style
 	}
 
@@ -206,6 +214,7 @@ fn shared(before: Option<&Style>, after: Option<&Style>) -> Style {
 			.flatten(),
 		// A blank is not part of an image.
 		image: None,
+		data: (before.data == after.data).then_some(before.data).flatten(),
 	}
 }
 

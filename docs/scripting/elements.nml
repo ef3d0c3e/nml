@@ -25,7 +25,7 @@ end
 Status: :lua`badge("stable")`.
 ````
 
-Every kind takes `id` and `classes`. `ref` is a name for [[references#|references]], and the element's `id`. The others, by kind:
+Every kind takes `id`, `classes` and `data`: a table of names and values (text, numbers or booleans, kept as text), written as `data-name` attributes in HTML. Apps use it to know what an element stands for, such as the message of a row. A table's row takes `data` too, as a field of its list of cells. `ref` is a name for [[references#|references]], and the element's `id`. The others, by kind:
 
 | Kind | Fields |
 |:-----|:-------|

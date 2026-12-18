@@ -40,6 +40,7 @@ pub(crate) fn add(language: &mut Language) -> Result<(), RuleError> {
 		let attributes = Attributes {
 			id: Some(reference.content().to_string()),
 			classes: Vec::new(),
+			data: Vec::new(),
 		};
 		lower
 			.builder

@@ -896,3 +896,21 @@ div.rendered.graph svg {
 		display: none;
 	}
 }
+
+/* A field of an app's form, read only in a page. */
+.nml-field {
+	display: flex;
+	gap: 0.5em;
+	align-items: baseline;
+	margin: 0.5em 0;
+}
+
+.nml-field-label {
+	font-weight: 600;
+}
+
+.nml-field input,
+.nml-field textarea {
+	flex: 1;
+	font: inherit;
+}

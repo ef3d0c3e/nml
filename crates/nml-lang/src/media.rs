@@ -325,6 +325,7 @@ fn lower_figure(lower: &mut Lower<'_, '_>, m: &nml_grammar::RuleMatch) {
 	let attributes = Attributes {
 		id: reference.as_ref().map(|r| r.content().to_string()),
 		classes: Vec::new(),
+		data: Vec::new(),
 	};
 	lower
 		.builder

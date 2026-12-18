@@ -342,6 +342,20 @@ impl<'a> Output<'a> {
 			self.attribute(&classes.join(" "));
 			self.raw("\"");
 		}
+		for (name, value) in &attributes.data {
+			// Names HTML takes: letters, digits, `-`, `_` and `.`.
+			if !name.is_empty()
+				&& name
+					.chars()
+					.all(|c| c.is_ascii_alphanumeric() || "-_.".contains(c))
+			{
+				self.raw(" data-");
+				self.raw(&name.to_ascii_lowercase());
+				self.raw("=\"");
+				self.attribute(value);
+				self.raw("\"");
+			}
+		}
 		self.raw(extra);
 		self.raw(">");
 	}
@@ -919,6 +933,35 @@ impl<'a> Output<'a> {
 				self.text(&format!("fn-{name}"));
 				self.raw(&format!("\">{number}</a></sup>"));
 			}
+			ElementKind::Field {
+				form,
+				name,
+				label,
+				multiline,
+				value,
+			} => {
+				// An app's form, as a page shows it: its value, read only.
+				self.open_with(document, id, "label", Some("nml-field"), "");
+				if let Some(label) = label {
+					self.raw("<span class=\"nml-field-label\">");
+					self.text(label);
+					self.raw("</span> ");
+				}
+				let control = if *multiline { "textarea" } else { "input" };
+				self.raw(&format!("<{control} readonly name=\""));
+				self.attribute(&format!("{form}.{name}"));
+				self.raw("\"");
+				if *multiline {
+					self.raw(">");
+					self.text(value);
+					self.raw("</textarea>");
+				} else {
+					self.raw(" value=\"");
+					self.attribute(value);
+					self.raw("\">");
+				}
+				self.raw("</label>\n");
+			}
 			ElementKind::Footnotes => {
 				self.open_with(document, id, "section", Some("footnotes"), "");
 				self.raw("\n<ol>\n");
@@ -1047,6 +1090,7 @@ mod tests {
 		let attributes = Attributes {
 			id: Some("a\"b".into()),
 			classes: vec!["x".into(), "y".into()],
+			data: Vec::new(),
 		};
 		builder.open_with(ElementKind::Heading { level: 2 }, token(), attributes);
 		builder.leaf(ElementKind::Text("1 < 2 & \"3\"".into()), token());
