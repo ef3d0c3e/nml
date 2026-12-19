@@ -84,7 +84,12 @@ pub(crate) enum Inline {
 /// A word: the segments between two blanks.
 type Word = Vec<Segment>;
 
-/// The lines of `inline` wrapped at `width` columns. Blanks between words become one space;
+/// The spaces lines do not break at, and that are kept as they are: no-break space, narrow
+/// no-break space, figure space.
+const NO_BREAK: [char; 3] = ['\u{A0}', '\u{202F}', '\u{2007}'];
+
+/// The lines of `inline` wrapped at `width` columns. Blanks between words become one space,
+/// but no-break spaces, which are kept, and not broken at (columns of an app's view);
 /// words longer than a line are cut. Empty content is no line.
 pub(crate) fn wrap(inline: &[Inline], width: usize) -> Vec<Line> {
 	let mut wrapper = Wrapper {
@@ -99,7 +104,9 @@ pub(crate) fn wrap(inline: &[Inline], width: usize) -> Vec<Line> {
 	for item in inline {
 		match item {
 			Inline::Text(segment) => {
-				for (i, piece) in segment.text.split(char::is_whitespace).enumerate() {
+				// No-break spaces are part of their word: kept, and not broken at.
+				let breaks = |c: char| c.is_whitespace() && !NO_BREAK.contains(&c);
+				for (i, piece) in segment.text.split(breaks).enumerate() {
 					if i > 0 {
 						wrapper.place(&mut word, blank);
 						blank = true;

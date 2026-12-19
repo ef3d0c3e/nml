@@ -328,3 +328,14 @@ fn regions_of_elements_with_data() {
 	assert!(item.contains(item.line, 0));
 	assert!(!item.contains(item.line + 1, 0));
 }
+
+#[test]
+fn no_break_spaces_are_kept() {
+	// Columns made with no-break spaces stay aligned; other blanks are one space.
+	assert_eq!(
+		lines("a\u{A0}\u{A0}\u{A0}b   c\u{202F}d", 40),
+		["a\u{A0}\u{A0}\u{A0}b c\u{202F}d"]
+	);
+	// Nor is a line broken at one.
+	assert_eq!(lines("xxxx\u{A0}yyyy zzzz", 9), ["xxxx\u{A0}yyyy", "zzzz"]);
+}
