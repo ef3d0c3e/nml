@@ -133,11 +133,32 @@ pub(crate) fn search(root: &Path, query: &[String], limit: usize, json: bool) ->
 }
 
 /// Prints every page: its path, title, tags and categories, separated by tabs, or JSON.
-pub(crate) fn pages(root: &Path, json: bool) -> ExitCode {
+pub(crate) fn pages(
+	root: &Path,
+	json: bool,
+	tag: Option<&str>,
+	category: Option<&str>,
+) -> ExitCode {
 	let index = match index(root) {
 		Ok(index) => index,
 		Err(code) => return code,
 	};
+	// The pages with the tag and in the category, if given.
+	let mut kept: Option<std::collections::HashSet<String>> = None;
+	for (kind, name) in [(TagKind::Tag, tag), (TagKind::Category, category)] {
+		let Some(name) = name else { continue };
+		let paths: std::collections::HashSet<String> = match index.tagged(kind, name) {
+			Ok(paths) => paths.into_iter().collect(),
+			Err(error) => {
+				eprintln!("error: {error}");
+				return ExitCode::FAILURE;
+			}
+		};
+		kept = Some(match kept {
+			Some(kept) => kept.intersection(&paths).cloned().collect(),
+			None => paths,
+		});
+	}
 	let (units, tags) = match (index.units(), index.tags()) {
 		(Ok(units), Ok(tags)) => (units, tags),
 		(Err(error), _) | (_, Err(error)) => {
@@ -156,7 +177,8 @@ pub(crate) fn pages(root: &Path, json: bool) -> ExitCode {
 	// Not the pages the build makes for tags and categories.
 	let generated = format!("{}/", nml_workspace::wiki::GENERATED_DIR);
 	let pages = (units.into_iter())
-		.filter(|unit| unit.role == Role::Page && !unit.path.starts_with(&generated));
+		.filter(|unit| unit.role == Role::Page && !unit.path.starts_with(&generated))
+		.filter(|unit| kept.as_ref().is_none_or(|kept| kept.contains(&unit.path)));
 	let mut out = std::io::stdout().lock();
 	if json {
 		let pages: Vec<_> = pages
