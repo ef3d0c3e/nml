@@ -41,7 +41,7 @@ pub(crate) struct Candidate {
 	pub filter: Option<String>,
 }
 
-fn candidate(
+pub(crate) fn candidate(
 	label: impl Into<String>,
 	detail: Option<String>,
 	kind: CompletionItemKind,
@@ -58,13 +58,13 @@ fn candidate(
 }
 
 impl Candidate {
-	fn documented(mut self, documentation: impl Into<String>) -> Self {
+	pub(crate) fn documented(mut self, documentation: impl Into<String>) -> Self {
 		let documentation = documentation.into();
 		self.documentation = (!documentation.is_empty()).then_some(documentation);
 		self
 	}
 
-	fn inserting(mut self, text: impl Into<String>) -> Self {
+	pub(crate) fn inserting(mut self, text: impl Into<String>) -> Self {
 		self.text = Some(text.into());
 		self
 	}
@@ -81,7 +81,7 @@ impl Candidate {
 
 	/// The candidate for text that starts with `typed`, which its label does not: it is
 	/// matched after `typed` and inserted after `lead`.
-	fn led_by(self, typed: &str, lead: &str) -> Self {
+	pub(crate) fn led_by(self, typed: &str, lead: &str) -> Self {
 		let filter = format!("{typed}{}", self.label);
 		match (&self.text, lead) {
 			// A snippet alone stays one: it is not inserted as its label.
@@ -122,6 +122,12 @@ pub(crate) enum Context<'a> {
 	Callout,
 	/// After an unclosed `%`: a variable.
 	Variable,
+	/// After `:set ` or `:export ` (or their path forms): the name of a variable.
+	VariableName,
+	/// After `:set name = ` or `:export name = `: its value, as written so far.
+	VariableValue { name: &'a str },
+	/// Inside `` :tag` `` or `` :category` ``: a tag's or a category's name.
+	Filed { category: bool },
 	/// A word alone at the start of a line: the snippets of the grammar.
 	Snippet,
 	/// A `>` at the start of a line, which the text being typed starts with: quotes and
@@ -144,6 +150,33 @@ pub(crate) fn context(prefix: &str) -> Option<(Context<'_>, &str)> {
 
 	if let Some(rest) = prefix.strip_prefix(":import ") {
 		return Some((Context::Module, rest));
+	}
+	for (opener, category) in [(":tag`", false), (":category`", true)] {
+		if let Some(start) = prefix.rfind(opener)
+			&& !prefix[start + opener.len()..].contains('`')
+		{
+			return Some((Context::Filed { category }, &prefix[start + opener.len()..]));
+		}
+	}
+	for (command, value) in [
+		(":set ", true),
+		(":export ", true),
+		(":path ", false),
+		(":export-path ", false),
+	] {
+		let Some(rest) = prefix.strip_prefix(command) else {
+			continue;
+		};
+		return match rest.split_once(" = ") {
+			Some((name, written)) if value => Some((
+				Context::VariableValue { name: name.trim() },
+				written.trim_start(),
+			)),
+			Some(_) => None,
+			None => (rest.chars())
+				.all(|c| c.is_alphanumeric() || matches!(c, '_' | '-' | '.'))
+				.then_some((Context::VariableName, rest)),
+		};
 	}
 	if let Some(start) = prefix.rfind("[[") {
 		let inside = &prefix[start + 2..];
@@ -492,6 +525,11 @@ impl Server {
 					})
 					.collect()
 			}
+			Context::VariableName => self.variable_name_candidates(analysis),
+			Context::Filed { category } => self.filed_candidates(category, suffix),
+			Context::VariableValue { name } => {
+				self.variable_value_candidates(analysis, name, typed)
+			}
 			Context::Snippet if self.snippets => snippets(language.rules()),
 			Context::Snippet => Vec::new(),
 			Context::Command { line_start } => commands(language.rules(), line_start),
@@ -528,9 +566,11 @@ impl Server {
 		Ok(candidates
 			.into_iter()
 			.filter(|candidate| {
+				// Whatever the case: tags are written in any.
 				(candidate.filter.as_ref())
 					.unwrap_or(&candidate.label)
-					.starts_with(typed)
+					.to_lowercase()
+					.starts_with(&typed.to_lowercase())
 			})
 			.map(|candidate| {
 				let (text, format) = match candidate.snippet {

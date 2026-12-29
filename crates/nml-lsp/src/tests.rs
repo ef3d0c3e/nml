@@ -936,6 +936,117 @@ fn std_module_completion() {
 }
 
 #[test]
+fn module_variable_completion() {
+	let workspace = Workspace::new(
+		"variable-completion",
+		&[
+			("nml.toml", ""),
+			(
+				"a.nml",
+				":import std.wiki\n:export wiki.tags = rust, Parsing\n:export wiki.category = languages/rust\n# A\n",
+			),
+			(
+				"b.nml",
+				":import std.wiki\n:export wiki.tags = rust, parsing, lexing\n:export wiki.category = languages/c, tools\n# B\n",
+			),
+			("c.nml", ""),
+		],
+	);
+	let client = Client::start(Some(&workspace.0));
+	let page = workspace.url("c.nml");
+	client.save(&workspace.url("a.nml"));
+	client.open(&page, "");
+	client.diagnostics();
+	let complete = |text: &str| -> Vec<(String, String)> {
+		client.change(&page, text);
+		client.diagnostics();
+		let line = text.lines().count() as u32 - 1;
+		let character = text.lines().last().unwrap().encode_utf16().count() as u32;
+		(complete_at(&client, &page, line, character).iter())
+			.map(|item| (item.label.clone(), inserted(item).0))
+			.collect()
+	};
+	let labels = |items: Vec<(String, String)>| -> Vec<String> {
+		items.into_iter().map(|(label, _)| label).collect()
+	};
+
+	// Names, under the namespace of the import.
+	assert_eq!(
+		labels(complete(":import std.wiki as w\n:export w.")),
+		["w.tags", "w.category", "w.tag_page", "w.category_page"]
+	);
+	// Tags in use, once each whatever their case, and not those already given.
+	assert_eq!(
+		labels(complete(":import std.wiki\n:export wiki.tags = ")),
+		["lexing", "Parsing", "rust"]
+	);
+	assert_eq!(
+		complete(":import std.wiki\n:export wiki.tags = rust, p"),
+		[("Parsing".into(), "rust, Parsing".into())]
+	);
+	// Categories part by part.
+	assert_eq!(
+		labels(complete(":import std.wiki\n:export wiki.category = ")),
+		["languages", "tools"]
+	);
+	assert_eq!(
+		complete(":import std.wiki\n:export wiki.category = tools, languages/"),
+		[
+			("c".into(), "tools, languages/c".into()),
+			("rust".into(), "tools, languages/rust".into()),
+		]
+	);
+	// The values of another variable: `tag_page` is `like tags`.
+	assert_eq!(
+		labels(complete(":import std.wiki\n:export wiki.tag_page = ")),
+		["lexing", "Parsing", "rust"]
+	);
+	// A boolean's words.
+	assert_eq!(
+		labels(complete(":import std.nav\n:export nav.hidden = ")),
+		["true", "false"]
+	);
+	// Links to the page of a tag or a category.
+	assert_eq!(
+		complete(":import std.wiki\n\nSee :tag`le"),
+		[("lexing".into(), "lexing`".into())]
+	);
+	assert_eq!(
+		labels(complete(":import std.wiki\n\nSee :category`languages/")),
+		["languages/c", "languages/rust"]
+	);
+}
+
+#[test]
+fn module_variable_hover() {
+	let workspace = Workspace::new("variable-hover", &[("nml.toml", ""), ("a.nml", "")]);
+	let client = Client::start(Some(&workspace.0));
+	let page = workspace.url("a.nml");
+	client.open(&page, ":import std.nav\n:export nav.order = 2\n# A\n");
+	client.diagnostics();
+	let result = client.request(
+		HoverRequest::METHOD,
+		serde_json::to_value(lsp_types::HoverParams {
+			text_document_position_params: at(&page, 1, 10),
+			work_done_progress_params: Default::default(),
+		})
+		.unwrap(),
+	);
+	let hover: lsp_types::Hover = serde_json::from_value(result).unwrap();
+	let lsp_types::HoverContents::Markup(markup) = hover.contents else {
+		panic!("{hover:?}")
+	};
+	assert!(
+		markup
+			.value
+			.starts_with("**`nav.order`**: number\n\nA number"),
+		"{}",
+		markup.value
+	);
+	assert!(markup.value.contains("`std.nav.order`"), "{}", markup.value);
+}
+
+#[test]
 fn inlay_hints() {
 	let workspace = navigation_workspace("hints");
 	let client = Client::start(Some(&workspace.0));

@@ -23,6 +23,7 @@ mod semantic;
 mod spell;
 mod structure;
 mod symbols;
+mod variables;
 mod views;
 
 use std::collections::BTreeSet;
@@ -341,6 +342,10 @@ struct Analysis {
 	module_exports: std::collections::BTreeMap<String, Vec<String>>,
 	/// The variables it sets and imports.
 	variables: HashMap<String, nml_lang::Variable>,
+	/// The modules it imports, by namespace: `("wiki", "std.wiki")`.
+	modules: Vec<(String, String)>,
+	/// The variables they declare.
+	declarations: Vec<nml_lang::Declaration>,
 	/// The includer it was analysed in, for an included file.
 	context: Option<IncludeContext>,
 	/// Its `:run` blocks.
@@ -971,6 +976,8 @@ impl Server {
 				language: compiled.language.clone(),
 				module_exports: compiled.module_exports.clone(),
 				variables: compiled.variables.clone(),
+				modules: compiled.modules.clone(),
+				declarations: compiled.declarations.clone(),
 				context: include_context,
 				runs: compiled.runs.clone(),
 				assets: compiled.unit.assets.clone(),

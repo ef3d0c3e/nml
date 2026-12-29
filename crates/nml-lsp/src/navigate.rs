@@ -301,7 +301,17 @@ impl Server {
 		};
 		let (value, token) = match variable {
 			Some(name) => {
-				let value = match analysis.variables.get(name.content()) {
+				let key = nml_lang::local_key(&analysis.modules, name.content());
+				let declared = self.declaration(analysis, name.content());
+				let value = match analysis.variables.get(&key) {
+					Some(variable) if let Some(declaration) = &declared => format!(
+						"{}\n\n```nml\n{}\n```",
+						crate::variables::declaration_doc(declaration, name.content()),
+						variable.value.content().trim()
+					),
+					None if let Some(declaration) = &declared => {
+						crate::variables::declaration_doc(declaration, name.content())
+					}
 					Some(variable) => self.variable_doc(name.content(), variable),
 					None => self.localizer.title(&DiagnosticKind::UndefinedVariable {
 						name: name.content().into(),
