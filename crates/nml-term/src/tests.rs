@@ -41,7 +41,7 @@ fn screen_with(text: &str, width: usize, image: ImageSize<'_>) -> Screen {
 }
 
 fn screen(text: &str, width: usize) -> Screen {
-	screen_with(text, width, &|_, _| None)
+	screen_with(text, width, &|_, _, _| None)
 }
 
 fn lines(text: &str, width: usize) -> Vec<String> {
@@ -144,6 +144,7 @@ fn links() {
 			start: 4,
 			end: 12,
 			target: "https://x.y".into(),
+			reference: None,
 		}]
 	);
 }
@@ -167,7 +168,7 @@ fn tables() {
 fn images() {
 	let text = "a\n\n![cat](https://x.y/cat.png)\n\nb";
 	assert_eq!(lines(text, 80), ["a", "", "[image: cat]", "", "b"]);
-	let screen = screen_with(text, 80, &|_, element| {
+	let screen = screen_with(text, 80, &|_, element, _| {
 		matches!(element.kind, ElementKind::Media { .. }).then_some((10, 3))
 	});
 	assert_eq!(screen.lines, ["a", "", "", "", "", "", "b"]);
@@ -178,7 +179,7 @@ fn images() {
 		(2, 0, 10, 3)
 	);
 	// Wider than the lines: scaled down.
-	let screen = screen_with(text, 5, &|_, _| Some((10, 3)));
+	let screen = screen_with(text, 5, &|_, _, _| Some((10, 3)));
 	let image = &screen.images[0];
 	assert_eq!((image.width, image.height), (5, 2));
 }
@@ -224,7 +225,7 @@ fn inline_math_in_its_line() {
 		lines(text, 80),
 		["Euler: e^{i\\pi} + 1 = 0 and x, wrapped."]
 	);
-	let screen = screen_with(text, 20, &|_, element| {
+	let screen = screen_with(text, 20, &|_, element, _| {
 		matches!(element.kind, ElementKind::Rendered { block: false, .. }).then_some((6, 1))
 	});
 	// Blanks keep each formula's place; the second goes to the next line with its word.
@@ -235,7 +236,7 @@ fn inline_math_in_its_line() {
 	assert_eq!(places, [(0, 7, 6, 1), (1, 0, 6, 1)]);
 
 	// Wider than a line: its source.
-	let screen = screen_with("$x$", 10, &|_, _| Some((20, 1)));
+	let screen = screen_with("$x$", 10, &|_, _, _| Some((20, 1)));
 	assert_eq!(screen.lines, ["x"]);
 	assert!(screen.images.is_empty());
 }
@@ -304,7 +305,7 @@ fn regions_of_elements_with_data() {
 		&HashMap::new(),
 		&Options {
 			width: 40,
-			image: &|_, _| None,
+			image: &|_, _, _| None,
 		},
 	);
 

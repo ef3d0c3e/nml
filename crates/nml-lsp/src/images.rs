@@ -113,6 +113,18 @@ pub(crate) struct ImageDone {
 impl Server {
 	/// The images of an open document. Those not drawn yet are drawn on worker threads.
 	pub(crate) fn images(&mut self, params: ImagesParams) -> Result<Vec<ImageInfo>> {
+		let images = self.images_of(params, false)?;
+		Ok(images.into_iter().map(|(_, image)| image).collect())
+	}
+
+	/// The images of an open document, and the file each is written in: with `every_file`,
+	/// those of the files it includes too, which its preview shows, and not only those of
+	/// its own file, which its buffer shows.
+	pub(crate) fn images_of(
+		&mut self,
+		params: ImagesParams,
+		every_file: bool,
+	) -> Result<Vec<(Url, ImageInfo)>> {
 		let url = Url::parse(params.text_document.uri.as_str())?;
 		let color = params
 			.color
@@ -135,7 +147,8 @@ impl Server {
 		let document = &analysis.document;
 		for (_, element) in document.descendants(document.root()) {
 			let root_token = element.token.root();
-			if root_token.source().location() != &url {
+			let file = root_token.source().location().clone();
+			if !every_file && file != url {
 				continue;
 			}
 			let range = convert::range(&root_token);
@@ -162,12 +175,12 @@ impl Server {
 				}
 				_ => continue,
 			};
-			found.push((range, kind, block, source));
+			found.push((file, range, kind, block, source));
 		}
 
 		let mut images = Vec::new();
 		let mut drawings = Vec::new();
-		for (range, kind, block, source) in found {
+		for (file, range, kind, block, source) in found {
 			let status = match source {
 				Err(message) => ImageStatus::Error { message },
 				Ok(source) => {
@@ -175,12 +188,15 @@ impl Server {
 					self.image_status(&png, source, &color, em, &mut drawings)
 				}
 			};
-			images.push(ImageInfo {
-				range,
-				block,
-				kind: kind.into(),
-				status,
-			});
+			images.push((
+				file,
+				ImageInfo {
+					range,
+					block,
+					kind: kind.into(),
+					status,
+				},
+			));
 		}
 		self.draw(drawings, &url);
 		Ok(images)

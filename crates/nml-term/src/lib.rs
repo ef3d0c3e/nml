@@ -37,8 +37,9 @@ use crate::text::align;
 use crate::text::line_width;
 use crate::text::wrap;
 
-/// The size, in cells (columns, rows), an image element is drawn at, if it can be.
-pub type ImageSize<'a> = &'a dyn Fn(ElementId, &Element) -> Option<(usize, usize)>;
+/// The size, in cells (columns, rows), an image element is drawn at, if it can be, given the
+/// columns available where it is.
+pub type ImageSize<'a> = &'a dyn Fn(ElementId, &Element, usize) -> Option<(usize, usize)>;
 
 /// How a document is laid out.
 pub struct Options<'a> {
@@ -47,7 +48,8 @@ pub struct Options<'a> {
 	/// The size, in cells (columns, rows), an image element is drawn at, if it can be:
 	/// images, and rendered blocks (displayed math, graphs, …). Without one, the element shows
 	/// its text. Inline math is drawn in its line, one row high: its size is the columns it
-	/// takes at that height, and its rows are not used.
+	/// takes at that height, and its rows are not used. A size wider than the columns
+	/// available is scaled down to them.
 	pub image: ImageSize<'a>,
 }
 
@@ -144,6 +146,8 @@ pub struct Link {
 	pub start: usize,
 	pub end: usize,
 	pub target: String,
+	/// The reference that makes it, if a reference does: where it is written.
+	pub reference: Option<ElementId>,
 }
 
 /// The code of a code block: its lines are consecutive, from `line`, each starting at its
@@ -317,6 +321,7 @@ impl Writer<'_> {
 						start,
 						end,
 						target: target.to_string(),
+						reference: segment.style.reference,
 					});
 				}
 				(None, _) => link = None,
@@ -573,9 +578,12 @@ impl Writer<'_> {
 			ElementKind::Reference { href } => {
 				let target = match self.slots.get(href) {
 					Some(Resolved::Value(url)) => Some(Rc::from(url.as_str())),
-					_ => None,
+					// Not written yet: no URL, but where it is written.
+					_ => Some(Rc::from("")),
 				};
-				children(out, &style.with_link(target).with("Link"));
+				let mut style = style.with_link(target).with("Link");
+				style.reference = Some(id);
+				children(out, &style);
 			}
 			ElementKind::Code { code, .. } => {
 				let code = code.replace(['\n', '\t'], " ");
@@ -602,7 +610,7 @@ impl Writer<'_> {
 			ElementKind::Rendered { block: true, .. } => out.push(Item::Image(id)),
 			ElementKind::Rendered { source, .. } => {
 				let element = document.get(id);
-				match (self.options.image)(id, element) {
+				match (self.options.image)(id, element, self.available()) {
 					// Drawn over blanks that keep its place in the line.
 					Some((columns, _)) if columns >= 1 && columns <= self.available() => {
 						let style = style.with("Math").with_image(id);
@@ -730,7 +738,8 @@ impl Writer<'_> {
 	/// An image on rows of its own, or its text.
 	fn image(&mut self, id: ElementId) {
 		let element = self.document.get(id);
-		let Some((width, height)) = (self.options.image)(id, element) else {
+		let available = self.available();
+		let Some((width, height)) = (self.options.image)(id, element, available) else {
 			match &element.kind {
 				// Displayed math, a graph: its source, line by line.
 				ElementKind::Rendered { source, .. } => {
@@ -746,7 +755,6 @@ impl Writer<'_> {
 			}
 			return;
 		};
-		let available = self.available();
 		let (width, height) = match width > available {
 			true => (
 				available,

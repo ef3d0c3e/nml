@@ -72,10 +72,59 @@ pub(crate) struct PreviewScreen {
 	/// `[line, source line]`: where the blocks that start on a line of the source are shown,
 	/// in the order of the document.
 	pub blocks: Vec<(usize, u32)>,
-	/// `[line, start, end, target]`: text that links to a URL, relative to the page or
-	/// absolute.
-	pub links: Vec<(usize, usize, usize, String)>,
+	/// `[line, start, end, target, reference]`: text that links to a URL, relative to the
+	/// page or absolute (empty for a page not written yet), and where the reference that makes
+	/// it is written, if one does.
+	pub links: Vec<(usize, usize, usize, String, Option<lsp_types::Location>)>,
 	pub code: Vec<PreviewCode>,
+}
+
+/// The box of cells an image of `size` pixels is drawn in. Terminals stretch an image to its
+/// box, and one given its width alone may spill past its rows (at the bottom of the screen,
+/// the terminal scrolls): so it is given both, and the box keeps its proportions. Its rows
+/// hold its height, and its columns follow; one too large for `max_columns` or `max_height`
+/// rows (inline math: for its line) is scaled into them.
+pub(crate) fn image_box(
+	(width, height): (u32, u32),
+	block: bool,
+	cell: CellSize,
+	max_height: usize,
+	max_columns: usize,
+) -> (usize, usize) {
+	let columns = width.max(1) as f32 / cell.width;
+	let rows = height.max(1) as f32 / cell.height;
+	// Its rows per column.
+	let ratio = rows / columns;
+	let max_height = if block { max_height.max(1) } else { 1 };
+	let rows = (rows.ceil() as usize).clamp(1, max_height);
+	let columns = (rows as f32 / ratio).round().max(1.0) as usize;
+	if columns <= max_columns.max(1) {
+		return (columns, rows);
+	}
+	fit_cells(max_columns.max(1), ratio, max_height)
+}
+
+/// The box of cells an image is drawn in, `ratio` its rows per column: at most `columns`
+/// wide and `max_height` high. Terminals stretch an image to its box, so the box keeps its
+/// proportions as well as whole cells can: a narrower one, down to three quarters, if its
+/// rows round better.
+pub(crate) fn fit_cells(columns: usize, ratio: f32, max_height: usize) -> (usize, usize) {
+	let ratio = ratio.max(f32::MIN_POSITIVE);
+	let max_height = max_height.max(1);
+	let rows_at = |columns: usize| (columns as f32 * ratio).round().max(1.0) as usize;
+	let mut columns = columns.max(1);
+	while columns > 1 && rows_at(columns) > max_height {
+		columns -= 1;
+	}
+	let error = |columns: usize| ((rows_at(columns) as f32 / columns as f32) / ratio - 1.0).abs();
+	let lowest = (columns - columns / 4).max(1);
+	let mut best = columns;
+	for candidate in (lowest..columns).rev() {
+		if error(candidate) < error(best) - 0.01 {
+			best = candidate;
+		}
+	}
+	(best, rows_at(best).min(max_height))
 }
 
 /// A PNG drawn over blank lines.
@@ -107,11 +156,14 @@ impl Server {
 		let url = Url::parse(params.text_document.uri.as_str())?;
 		// The PNGs are drawn only for an editor that draws them.
 		let images = match params.images {
-			true => self.images(ImagesParams {
-				text_document: params.text_document.clone(),
-				color: params.color.clone(),
-				em: params.em,
-			})?,
+			true => self.images_of(
+				ImagesParams {
+					text_document: params.text_document.clone(),
+					color: params.color.clone(),
+					em: params.em,
+				},
+				true,
+			)?,
 			false => Vec::new(),
 		};
 		let Some(analysis) = self.analyses.get(&url) else {
@@ -127,13 +179,14 @@ impl Server {
 			None => (path.clone(), &analysis.document, &unlinked),
 		};
 
+		// By the file each is written in, and where: the page's, or a file it includes.
 		let ready: HashMap<_, _> = (images.into_iter())
-			.filter_map(|image| match image.status {
+			.filter_map(|(file, image)| match image.status {
 				ImageStatus::Ready {
 					path,
 					width,
 					height,
-				} => Some((range_key(&image.range), (path, width, height))),
+				} => Some(((file, range_key(&image.range)), (path, width, height))),
 				_ => None,
 			})
 			.collect();
@@ -141,30 +194,24 @@ impl Server {
 			.cell
 			.filter(|cell| cell.width >= 1.0 && cell.height >= 1.0)
 			.unwrap_or(DEFAULT_CELL);
-		let page = document.source().location().clone();
 		let image_of = |element: &nml_document::Element| {
 			let token = element.token.root();
-			if token.source().location() != &page {
-				return None;
-			}
-			ready.get(&range_key(&convert::range(&token)))
+			let file = token.source().location().clone();
+			ready.get(&(file, range_key(&convert::range(&token))))
 		};
 		let max_height = params.max_height.unwrap_or(usize::MAX).max(1);
-		let size = |_, element: &nml_document::Element| {
+		let page_width = params.width.clamp(*WIDTHS.start(), *WIDTHS.end());
+		let box_of = |element: &nml_document::Element, available: usize| {
 			let (_, width, height) = image_of(element)?;
-			if let nml_document::ElementKind::Rendered { block: false, .. } = element.kind {
-				// Inline math: in its line, one row high, its proportions kept.
-				let columns = *width as f32 * cell.height / (*height).max(1) as f32 / cell.width;
-				return Some((columns.ceil().max(1.0) as usize, 1));
-			}
-			// The editor draws it at this width, its proportions kept: the rows hold its height.
-			let ratio = *height as f32 * cell.width / (*width).max(1) as f32 / cell.height;
-			let rows_at = |columns: usize| (columns as f32 * ratio - 0.05).ceil().max(1.0) as usize;
-			let mut columns = (*width as f32 / cell.width).ceil().max(1.0) as usize;
-			if rows_at(columns) > max_height {
-				columns = ((max_height as f32 / ratio).floor() as usize).max(1);
-			}
-			Some((columns, rows_at(columns).min(max_height)))
+			let inline = matches!(
+				element.kind,
+				nml_document::ElementKind::Rendered { block: false, .. }
+			);
+			let size = (*width, *height);
+			Some(image_box(size, !inline, cell, max_height, available))
+		};
+		let size = |_, element: &nml_document::Element, available: usize| {
+			box_of(element, available.min(page_width))
 		};
 		let options = nml_term::Options {
 			width: params.width.clamp(*WIDTHS.start(), *WIDTHS.end()),
@@ -181,7 +228,8 @@ impl Server {
 			.collect();
 		let images = (screen.images.iter())
 			.filter_map(|image| {
-				let (path, _, _) = image_of(document.get(image.element))?;
+				let element = document.get(image.element);
+				let (path, _, _) = image_of(element)?;
 				Some(PreviewImage {
 					line: image.line,
 					col: image.col,
@@ -200,7 +248,15 @@ impl Server {
 			images,
 			blocks,
 			links: (screen.links.into_iter())
-				.map(|link| (link.line, link.start, link.end, link.target))
+				.map(|link| {
+					// Where the reference is written: in the page, or a file it includes.
+					let reference = link.reference.map(|id| {
+						let token = &document.get(id).token;
+						let url = token.root().source().location().clone();
+						lsp_types::Location::new(convert::uri(&url), convert::range(token))
+					});
+					(link.line, link.start, link.end, link.target, reference)
+				})
 				.collect(),
 			code: (screen.code.into_iter())
 				.map(|code| PreviewCode {
@@ -237,4 +293,39 @@ fn range_key(range: &lsp_types::Range) -> (u32, u32, u32, u32) {
 		range.end.line,
 		range.end.character,
 	)
+}
+
+#[cfg(test)]
+mod fit_tests {
+	use super::fit_cells;
+
+	#[test]
+	fn image_boxes() {
+		use super::CellSize;
+		use super::image_box;
+		let cell = CellSize {
+			width: 10.0,
+			height: 24.0,
+		};
+		// Inline math lower than its line: the row, and the columns that keep its proportions.
+		assert_eq!(image_box((100, 19), false, cell, 20, 80), (13, 1));
+		// Higher: scaled into the line.
+		assert_eq!(image_box((100, 48), false, cell, 20, 80), (5, 1));
+		// A block: the rows that hold it, 8.3 rounded up, and the columns that follow.
+		assert_eq!(image_box((300, 200), true, cell, 20, 80), (32, 9));
+		// Too wide: scaled into the columns.
+		assert!(image_box((2000, 200), true, cell, 20, 80).0 <= 80);
+	}
+
+	#[test]
+	fn boxes_keep_proportions() {
+		// Square, in cells twice as high as wide: half as many rows as columns.
+		assert_eq!(fit_cells(10, 0.5, 20), (10, 5));
+		// 7 × 0.5 = 3.5 rows would be stretched or squeezed: 6 × 3 keeps it.
+		assert_eq!(fit_cells(7, 0.5, 20), (6, 3));
+		// Too high: fewer columns.
+		assert_eq!(fit_cells(40, 1.0, 10), (10, 10));
+		// One cell at least.
+		assert_eq!(fit_cells(0, 3.0, 1), (1, 1));
+	}
 }

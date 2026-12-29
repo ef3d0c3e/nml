@@ -14,6 +14,8 @@ pub(crate) struct Style {
 	pub image: Option<nml_document::ElementId>,
 	/// The innermost element with data the text is part of.
 	pub data: Option<nml_document::ElementId>,
+	/// The reference the text is the link of: where it is written, for editors to follow it.
+	pub reference: Option<nml_document::ElementId>,
 }
 
 impl Style {
@@ -222,6 +224,9 @@ fn shared(before: Option<&Style>, after: Option<&Style>) -> Style {
 		// A blank is not part of an image.
 		image: None,
 		data: (before.data == after.data).then_some(before.data).flatten(),
+		reference: (before.reference == after.reference)
+			.then_some(before.reference)
+			.flatten(),
 	}
 }
 

@@ -3169,7 +3169,18 @@ fn preview_lays_pages_out() {
 			.any(|h| h == &serde_json::json!([3, 4, 5, "Link"])),
 		"{screen}"
 	);
-	assert_eq!(screen["links"], serde_json::json!([[3, 4, 5, "b.html"]]));
+	// With where the reference is written, for editors to go to its definition.
+	assert_eq!(
+		screen["links"][0].as_array().unwrap()[..4],
+		serde_json::json!([3, 4, 5, "b.html"]).as_array().unwrap()[..]
+	);
+	assert_eq!(
+		screen["links"][0][4],
+		serde_json::json!({
+			"uri": url.as_str(),
+			"range": { "start": { "line": 1, "character": 4 }, "end": { "line": 1, "character": 10 } },
+		})
+	);
 	let image = &screen["images"][0];
 	assert_eq!(
 		(&image["line"], &image["width"], &image["height"]),
@@ -3197,8 +3208,8 @@ fn preview_lays_pages_out() {
 	assert_eq!(text["images"], serde_json::json!([]));
 	let small = screen_with(serde_json::json!({ "maxHeight": 1 }));
 	let image = &small["images"][0];
-	// 10 by 7 pixels: two columns would make it taller than the row.
-	assert_eq!((&image["width"], &image["height"]), (&1.into(), &1.into()));
+	// 30 by 20 pixels in one row: 2 × 1 cells keep its proportions best.
+	assert_eq!((&image["width"], &image["height"]), (&2.into(), &1.into()));
 	// The heading's block is on the first line of the source, the paragraph's on the second.
 	let blocks = screen["blocks"].as_array().unwrap();
 	assert!(blocks.contains(&serde_json::json!([0, 0])), "{blocks:?}");
@@ -4143,4 +4154,78 @@ fn moved_files_keep_their_references() {
 		files["notes/a.nml"],
 		":import lib.util\n\n# A\n\n:include parts/p\n\n![Logo](img/logo.png)\n"
 	);
+}
+
+#[test]
+fn preview_shows_images_of_included_files() {
+	let workspace = Workspace::new(
+		"screen-include",
+		&[
+			("nml.toml", "exclude = [\"parts/**\"]\n"),
+			("a.nml", ""),
+			("parts/logo.nml", "![Logo](../pixel.png)\n"),
+		],
+	);
+	let pixel = image::RgbaImage::from_pixel(30, 20, image::Rgba([255, 0, 0, 255]));
+	pixel.save(workspace.0.join("pixel.png")).unwrap();
+	let client = Client::start(Some(&workspace.0));
+	let url = workspace.url("a.nml");
+	client.open(&url, "# Title\n:include parts/logo\n");
+	client.diagnostics();
+	let screen = client.request(
+		screen::PREVIEW,
+		serde_json::json!({
+			"textDocument": { "uri": url.as_str() },
+			"width": 40,
+			"cell": { "width": 10, "height": 10 },
+		}),
+	);
+	let image = &screen["images"][0];
+	assert_eq!(
+		(&image["width"], &image["height"]),
+		(&3.into(), &2.into()),
+		"{screen}"
+	);
+}
+
+#[test]
+fn preview_scales_wide_images_into_proportional_boxes() {
+	let workspace = Workspace::new("screen-wide", &[("nml.toml", ""), ("a.nml", "")]);
+	let picture = image::RgbaImage::from_pixel(300, 200, image::Rgba([255, 0, 0, 255]));
+	picture.save(workspace.0.join("wide.png")).unwrap();
+	let client = Client::start(Some(&workspace.0));
+	let url = workspace.url("a.nml");
+	let request = |text: &str, width: usize| {
+		client.open(&url, text);
+		client.diagnostics();
+		client.request(
+			screen::PREVIEW,
+			serde_json::json!({
+				"textDocument": { "uri": url.as_str() },
+				"width": width,
+				"cell": { "width": 10, "height": 20 },
+			}),
+		)
+	};
+	// Wide enough: its own size, 30 columns and 10 rows.
+	let screen = request("![W](wide.png)\n", 40);
+	assert_eq!(screen["images"][0]["width"], 30);
+	assert_eq!(screen["images"][0]["height"], 10);
+	// In 20 columns, or in a list item's 18: scaled, its proportions kept (a column is half
+	// as high as a row is wide: 3 columns for each row).
+	for (text, width, rows) in [("![W](wide.png)\n", 20, 6), (" * ![W](wide.png)\n", 20, 6)] {
+		let screen = request(text, width);
+		let image = &screen["images"][0];
+		let (columns, height) = (
+			image["width"].as_u64().unwrap(),
+			image["height"].as_u64().unwrap(),
+		);
+		assert!(columns <= width as u64, "{screen}");
+		assert_eq!(height, rows, "{screen}");
+		// 300 × 200 pixels in cells of 10 × 20: 3 columns per row.
+		assert!(
+			(columns as f32 / height as f32 - 3.0).abs() < 0.35,
+			"{columns} × {height}"
+		);
+	}
 }

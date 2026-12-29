@@ -200,7 +200,7 @@ impl Server {
 		let options = nml_term::Options {
 			width: params.width.clamp(10, 1000),
 			// Views have no images yet: images show their text.
-			image: &|_, _| None,
+			image: &|_, _, _| None,
 		};
 		let screen = nml_term::layout(&document, &HashMap::new(), &options);
 		let regions = (screen.regions.iter())
@@ -228,7 +228,7 @@ impl Server {
 				images: Vec::new(),
 				blocks: Vec::new(),
 				links: (screen.links.into_iter())
-					.map(|link| (link.line, link.start, link.end, link.target))
+					.map(|link| (link.line, link.start, link.end, link.target, None))
 					.collect(),
 				code: (screen.code.into_iter())
 					.map(|code| PreviewCode {

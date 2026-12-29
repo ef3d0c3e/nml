@@ -40,7 +40,7 @@ pub(crate) fn file(diagnostic: &Diagnostic) -> Url {
 		.clone()
 }
 
-fn uri(url: &Url) -> Uri {
+pub(crate) fn uri(url: &Url) -> Uri {
 	Uri::from_str(url.as_str()).expect("a URL is a URI")
 }
 
