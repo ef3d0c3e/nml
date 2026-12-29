@@ -209,6 +209,8 @@ pub enum DiagnosticKind {
 	/// A `:run` block failed: the message is its program's own, untranslated.
 	#[diag(id = 3017, message = "diagnostic-run-failed")]
 	RunFailed { message: String },
+	#[diag(id = 3019, message = "diagnostic-missing-page", severity = warning)]
+	MissingPage { page: String },
 	#[diag(id = 3011, message = "diagnostic-unknown-code-theme")]
 	UnknownCodeTheme { theme: String, themes: String },
 

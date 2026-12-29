@@ -243,6 +243,7 @@ impl Preview {
 			pages: &pages,
 			unit: &page.unit,
 			live: Some(&page.compiled.unit.exports),
+			missing_pages: self.config.wiki.missing_pages,
 		};
 		let mut html = Vec::new();
 		link.fill(&page.source, &template, &mut html, &page.absolute)?;
@@ -267,6 +268,7 @@ impl Preview {
 			pages: &pages,
 			unit: &page.unit,
 			live: Some(&page.compiled.unit.exports),
+			missing_pages: self.config.wiki.missing_pages,
 		};
 		let document = &page.compiled.unit.document;
 		let mut slots = HashMap::new();

@@ -803,6 +803,7 @@ impl Builder {
 				.filter(|(path, _, _)| !generated(path))
 				.map(|(_, kind, name)| (kind, name))
 				.collect();
+			let spellings = self.index.spellings()?;
 			let mut claimed = Vec::new();
 			for (kind, variable) in [
 				(wiki::TagKind::Tag, wiki::TAG_PAGE_VARIABLE),
@@ -810,7 +811,7 @@ impl Builder {
 			] {
 				for (path, value) in self.index.variable_values(variable)? {
 					if !generated(&path) {
-						claimed.push((kind, value.trim().to_string()));
+						claimed.push((kind, spellings.spell(kind, value.trim())));
 					}
 				}
 			}
@@ -1018,6 +1019,25 @@ impl Builder {
 			Some(old) => self.index.exports(old.id)?,
 			None => Vec::new(),
 		};
+		// Deferred functions see the pages each page refers to.
+		if file.role == Role::Page {
+			let targets = |uses: &[StoredUse]| -> BTreeSet<String> {
+				(uses.iter())
+					.filter_map(|stored| match &stored.target.scope {
+						nml_document::Scope::Unit(unit) => Some(unit.clone()),
+						nml_document::Scope::Any => Some(format!("#{}", stored.target.name)),
+						nml_document::Scope::Local => None,
+					})
+					.collect()
+			};
+			let old_uses = match &old {
+				Some(old) => self.index.uses(old.id)?,
+				None => Vec::new(),
+			};
+			if targets(&old_uses) != targets(&uses) {
+				self.pages_changed = true;
+			}
+		}
 		// Deferred functions see the variables pages export.
 		if file.role == Role::Page && variables(&old_exports) != variables(&unit.exports) {
 			self.pages_changed = true;
@@ -1146,6 +1166,7 @@ impl Builder {
 			pages: &pages,
 			unit: &unit,
 			live: None,
+			missing_pages: self.config.wiki.missing_pages,
 		};
 		let reported = page.fill(&source, &template, &mut file, &target)?;
 		self.index.set_link_errors(path, has_errors(&reported))?;
@@ -1165,6 +1186,16 @@ fn pages(index: &Index) -> Result<Vec<PageInfo>, BuildError> {
 			.or_default()
 			.push(task_info(record.task));
 	}
+	let spellings = index.spellings()?;
+	// The pages each refers to.
+	let graph = graph::graph(index)?;
+	let mut links: HashMap<String, Vec<String>> = HashMap::new();
+	for edge in &graph.edges {
+		(links
+			.entry(graph.nodes[edge.from].path.clone())
+			.or_default())
+		.push(graph.nodes[edge.to].path.clone());
+	}
 	let mut tags: HashMap<String, (Vec<String>, Vec<String>)> = HashMap::new();
 	for (path, kind, name) in index.tags()? {
 		let (page_tags, categories) = tags.entry(path).or_default();
@@ -1173,12 +1204,35 @@ fn pages(index: &Index) -> Result<Vec<PageInfo>, BuildError> {
 			nml_workspace::wiki::TagKind::Category => categories.push(name),
 		}
 	}
+	let units = index.units()?;
+	let names: std::collections::HashSet<&str> =
+		units.iter().map(|unit| unit.name.as_str()).collect();
 	let mut pages = Vec::new();
-	for unit in index.units()? {
+	for unit in units.iter().cloned() {
 		if unit.role == Role::Page {
+			// The pages it refers to that do not exist.
+			let wanted: BTreeSet<String> = (index.uses(unit.id)?.into_iter())
+				.filter_map(|stored| match stored.target.scope {
+					nml_document::Scope::Unit(name) if !names.contains(name.as_str()) => Some(name),
+					_ => None,
+				})
+				.collect();
 			let (tags, categories) = tags.remove(&unit.path).unwrap_or_default();
-			let variables = variables(&index.exports(unit.id)?);
+			let mut variables = variables(&index.exports(unit.id)?);
+			// The tag or category a page is the page of, as the workspace spells it, like
+			// its tags.
+			for (name, value) in &mut variables {
+				use nml_workspace::wiki;
+				let kind = match name.as_str() {
+					wiki::TAG_PAGE_VARIABLE => wiki::TagKind::Tag,
+					wiki::CATEGORY_PAGE_VARIABLE => wiki::TagKind::Category,
+					_ => continue,
+				};
+				*value = spellings.spell(kind, value.trim());
+			}
 			pages.push(PageInfo {
+				links: links.remove(&unit.path).unwrap_or_default(),
+				wanted: wanted.into_iter().collect(),
 				tasks: tasks.remove(&unit.path).unwrap_or_default(),
 				path: unit.path,
 				name: unit.name,
@@ -1214,6 +1268,9 @@ struct PageLink<'a> {
 	unit: &'a UnitRecord,
 	/// The unit's exports as they are now, if they are not those of the index.
 	live: Option<&'a [Export]>,
+	/// Whether a reference to a page that does not exist is a warning: `missing` of
+	/// `[wiki]`.
+	missing_pages: bool,
 }
 
 impl PageLink<'_> {
@@ -1318,7 +1375,23 @@ impl PageLink<'_> {
 		let target = link.target.to_string();
 		let kind = match linker.value(link) {
 			Ok(value) => return Resolved::Value(value),
-			Err(LinkError::Unresolved) => DiagnosticKind::UnresolvedReference { target },
+			Err(LinkError::Unresolved) => {
+				// A page to write later.
+				if self.missing_pages
+					&& let nml_document::Scope::Unit(name) = &link.target.scope
+					&& self
+						.index
+						.units_named(name)
+						.is_ok_and(|units| units.is_empty())
+				{
+					let kind = DiagnosticKind::MissingPage { page: name.clone() };
+					return Resolved::Wanted {
+						name: name.clone(),
+						diagnostic: Diagnostic::new(kind, DiagnosticMessage::new(place())),
+					};
+				}
+				DiagnosticKind::UnresolvedReference { target }
+			}
 			Err(LinkError::Ambiguous(count)) => {
 				DiagnosticKind::AmbiguousReference { target, count }
 			}
@@ -1700,12 +1773,29 @@ pub(crate) fn site_files(config: &Config) -> [SiteFiles; 2] {
 /// sections, `[page, heading, anchor, text]`, where `page` is the page's position in the
 /// list and `anchor` is `null` before the first heading.
 pub fn search_index(index: &Index) -> Result<String, BuildError> {
+	let mut filed: HashMap<String, (Vec<String>, Vec<String>)> = HashMap::new();
+	for (path, kind, name) in index.tags()? {
+		let (tags, categories) = filed.entry(path).or_default();
+		match kind {
+			nml_workspace::wiki::TagKind::Tag => tags.push(name),
+			nml_workspace::wiki::TagKind::Category => categories.push(name),
+		}
+	}
 	let mut pages: Vec<serde_json::Value> = Vec::new();
 	let mut sections = Vec::new();
 	let mut last: Option<String> = None;
 	for (path, title, output, section) in index.all_sections()? {
 		if last.as_ref() != Some(&path) {
-			pages.push(serde_json::json!({ "url": output, "title": title }));
+			let (tags, categories) = filed.remove(&path).unwrap_or_default();
+			let mut page = serde_json::json!({ "url": output, "title": title });
+			// Only those that have some: the index is downloaded whole.
+			if !tags.is_empty() {
+				page["tags"] = tags.into();
+			}
+			if !categories.is_empty() {
+				page["categories"] = categories.into();
+			}
+			pages.push(page);
 			last = Some(path);
 		}
 		sections.push(serde_json::json!([

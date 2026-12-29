@@ -134,3 +134,4 @@ diagnostic-grammar = { $message } [{ $rule }]
     .replace = Replace with “{ $replacement }”
 diagnostic-style = { $message } [{ $rule }]
     .replace = Replace with “{ $replacement }”
+diagnostic-missing-page = there is no page `{ $page }` yet

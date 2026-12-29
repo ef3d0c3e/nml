@@ -219,6 +219,8 @@ fn page(path: &str, title: &str, variables: &[(&str, &str)]) -> nml_lua::PageInf
 		tasks: Vec::new(),
 		tags: vec!["mail".into()],
 		categories: Vec::new(),
+		links: Vec::new(),
+		wanted: Vec::new(),
 	}
 }
 
@@ -339,8 +341,8 @@ fn runs_actions_on_the_element_under_the_cursor() {
 		)],
 	);
 	let (app, events) = start(&dir);
-	// Loaded once its view is there.
-	while app.views().is_empty() {
+	// Loaded once its actions are there: they are declared after its view.
+	while app.actions().len() < 3 {
 		std::thread::sleep(Duration::from_millis(5));
 	}
 	let actions = app.actions();

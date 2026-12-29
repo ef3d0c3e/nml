@@ -2,8 +2,10 @@
 //
 // Every element with the class `nml-search` becomes a search box. Without one, `/` opens a
 // search dialog. A section matches if each word typed starts one of its words, in its text,
-// its heading or its page's title; headings, then page titles, weigh more. Case and accents
-// do not count.
+// its heading, or its page's title, tags and categories; headings, then pages', weigh more.
+// Case and accents do not count. `#tag` keeps the pages with a tag that starts so, and
+// `category:path` those in a category that starts so; with only those, the first section of
+// each page matches.
 (() => {
 	"use strict";
 
@@ -22,6 +24,13 @@
 
 	const normalize = (word) => word.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
 
+	/** A name as filters compare it: words joined by `-`, part by part for a category. */
+	const slug = (name) =>
+		name
+			.split("/")
+			.map((part) => normalize(part).replace(/[^\p{L}\p{N}]+/gu, "-").replace(/^-+|-+$/g, ""))
+			.join("/");
+
 	const escape = (text) =>
 		text.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
 
@@ -34,10 +43,19 @@
 				return response.json();
 			})
 			.then((index) => {
-				const pages = index.pages.map((page) => ({
-					...page,
-					words: new Set(words(page.title).map((w) => w[2])),
-				}));
+				const pages = index.pages.map((page) => {
+					const tags = page.tags || [];
+					const categories = page.categories || [];
+					const filed = [page.title, ...tags, ...categories].join(" ");
+					return {
+						...page,
+						words: new Set(words(filed).map((w) => w[2])),
+						filed: [
+							...tags.map((tag) => ["tag", slug(tag)]),
+							...categories.map((category) => ["category", slug(category)]),
+						],
+					};
+				});
 				const sections = index.sections.map(([page, title, anchor, text]) => ({
 					page: pages[page],
 					title,
@@ -103,12 +121,40 @@
 		return html;
 	};
 
+	/** The words of a query, and its filters: `[kind, start]`. */
+	const parse = (text) => {
+		const filters = [];
+		const rest = [];
+		for (const token of text.split(/\s+/)) {
+			const [kind, name] = token.startsWith("#")
+				? ["tag", token.slice(1)]
+				: token.startsWith("category:")
+					? ["category", token.slice("category:".length)]
+					: [null, token];
+			if (kind === null) rest.push(token);
+			else if (slug(name) !== "") filters.push([kind, slug(name)]);
+		}
+		return { query: words(rest.join(" ")).map((w) => w[2]), filters };
+	};
+
 	const search = (sections, text) => {
-		const query = words(text).map((w) => w[2]);
-		if (query.length === 0) return [];
+		const { query, filters } = parse(text);
+		const kept = (page) =>
+			filters.every(([kind, start]) =>
+				page.filed.some(([other, name]) => other === kind && name.startsWith(start)),
+			);
+		if (query.length === 0) {
+			if (filters.length === 0) return [];
+			// The first section of each page the filters keep.
+			const seen = new Set();
+			return sections
+				.filter((section) => !seen.has(section.page) && seen.add(section.page) && kept(section.page))
+				.slice(0, LIMIT)
+				.map((section) => ({ section, snippet: escape(section.text.slice(0, 160)) }));
+		}
 		return sections
 			.map((section, order) => ({ section, order, score: score(section, query) }))
-			.filter((hit) => hit.score > 0)
+			.filter((hit) => hit.score > 0 && kept(hit.section.page))
 			.sort((a, b) => b.score - a.score || a.order - b.order)
 			.slice(0, LIMIT)
 			.map((hit) => ({ section: hit.section, snippet: snippet(hit.section, query) }));

@@ -79,6 +79,81 @@ pub fn parse(kind: TagKind, value: &str) -> Vec<String> {
 	names
 }
 
+/// The form tags and categories are compared in: `Rust` and `rust` are one tag.
+pub fn fold(name: &str) -> String {
+	name.to_lowercase()
+}
+
+/// How the workspace spells each tag and category: the way most pages write it, and in
+/// case of a tie the first in alphabetical order. A category's path is spelled part by
+/// part, so `Languages/rust` and `languages` agree on `languages`.
+#[derive(Debug, Default, Clone)]
+pub struct Spellings {
+	names: std::collections::HashMap<(TagKind, String), String>,
+}
+
+impl Spellings {
+	/// From the names pages give: the page (any key), the kind, and the name.
+	pub fn new<'a, P: Ord>(filed: impl IntoIterator<Item = (P, TagKind, &'a str)>) -> Self {
+		use std::collections::BTreeMap;
+		use std::collections::BTreeSet;
+		use std::collections::HashMap;
+		let mut counts: HashMap<(TagKind, String), BTreeMap<String, BTreeSet<&P>>> = HashMap::new();
+		let mut seen: BTreeSet<(TagKind, String, &P)> = BTreeSet::new();
+		let filed: Vec<_> = filed.into_iter().collect();
+		for (page, kind, name) in &filed {
+			let paths: Vec<&str> = match kind {
+				TagKind::Tag => vec![name],
+				TagKind::Category => ancestors(name).collect(),
+			};
+			for path in paths {
+				// A page counts once for each spelling of a name.
+				if seen.insert((*kind, path.to_string(), page)) {
+					let spellings = counts.entry((*kind, fold(path))).or_default();
+					spellings.entry(path.to_string()).or_default().insert(page);
+				}
+			}
+		}
+		let chosen: HashMap<(TagKind, String), String> = counts
+			.into_iter()
+			.map(|(key, spellings)| {
+				let best = spellings
+					.into_iter()
+					.map(|(spelling, pages)| (pages.len(), spelling))
+					.max_by(|a, b| a.0.cmp(&b.0).then(b.1.cmp(&a.1)))
+					.map(|(_, spelling)| spelling)
+					.unwrap_or_default();
+				(key, best)
+			})
+			.collect();
+		let mut names = HashMap::new();
+		for ((kind, folded), best) in &chosen {
+			let name = match kind {
+				TagKind::Tag => best.clone(),
+				TagKind::Category => ancestors(folded)
+					.map(|path| {
+						let spelled = chosen
+							.get(&(TagKind::Category, path.to_string()))
+							.map_or(path, String::as_str);
+						spelled.rsplit('/').next().unwrap_or(spelled)
+					})
+					.collect::<Vec<_>>()
+					.join("/"),
+			};
+			names.insert((*kind, folded.clone()), name);
+		}
+		Self { names }
+	}
+
+	/// How the workspace spells `name`; itself if no page has it.
+	pub fn spell(&self, kind: TagKind, name: &str) -> String {
+		match self.names.get(&(kind, fold(name))) {
+			Some(name) => name.clone(),
+			None => name.to_string(),
+		}
+	}
+}
+
 /// The categories that hold `category`, itself included, from the outermost: `a/b/c` is
 /// in `a`, `a/b` and `a/b/c`.
 pub fn ancestors(category: &str) -> impl Iterator<Item = &str> {
@@ -174,6 +249,32 @@ mod tests {
 			["rust", "type theory"]
 		);
 		assert!(parse(TagKind::Tag, " , ").is_empty());
+	}
+
+	#[test]
+	fn spellings_follow_most_pages() {
+		let spellings = Spellings::new([
+			(1, TagKind::Tag, "Compiled"),
+			(2, TagKind::Tag, "compiled"),
+			(3, TagKind::Tag, "compiled"),
+			(1, TagKind::Tag, "Rust"),
+			(2, TagKind::Tag, "rust"),
+			(1, TagKind::Category, "Languages/Systems"),
+			(2, TagKind::Category, "languages/systems"),
+			(3, TagKind::Category, "languages/scripting"),
+			(4, TagKind::Category, "Tools"),
+		]);
+		assert_eq!(spellings.spell(TagKind::Tag, "COMPILED"), "compiled");
+		// A tie: the first in alphabetical order.
+		assert_eq!(spellings.spell(TagKind::Tag, "rust"), "Rust");
+		assert_eq!(spellings.spell(TagKind::Category, "LANGUAGES"), "languages");
+		// The path follows how its parts are spelled: `languages` by 3 pages to 1.
+		assert_eq!(
+			spellings.spell(TagKind::Category, "languages/SYSTEMS"),
+			"languages/Systems"
+		);
+		assert_eq!(spellings.spell(TagKind::Category, "tools"), "Tools");
+		assert_eq!(spellings.spell(TagKind::Tag, "unknown"), "unknown");
 	}
 
 	#[test]

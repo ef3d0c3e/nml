@@ -58,6 +58,9 @@ pub struct WikiConfig {
 	pub tags: String,
 	/// Where categories' pages are written: `categories/<path>.html`.
 	pub categories: String,
+	/// Whether a reference to a page that does not exist is a warning, the page to write
+	/// later, instead of an error.
+	pub missing_pages: bool,
 }
 
 impl Default for WikiConfig {
@@ -66,6 +69,7 @@ impl Default for WikiConfig {
 			generate: true,
 			tags: "tags".into(),
 			categories: "categories".into(),
+			missing_pages: false,
 		}
 	}
 }
@@ -201,6 +205,15 @@ struct RawWiki {
 	generate: Option<bool>,
 	tags: Option<String>,
 	categories: Option<String>,
+	missing: Option<RawMissing>,
+}
+
+/// What a reference to a page that does not exist is: `missing` of `[wiki]`.
+#[derive(Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+enum RawMissing {
+	Error,
+	Warn,
 }
 
 /// The `[agenda]` section.
@@ -526,6 +539,7 @@ impl Config {
 					generate: raw.wiki.generate.unwrap_or(defaults.generate),
 					tags: directory(raw.wiki.tags, defaults.tags),
 					categories: directory(raw.wiki.categories, defaults.categories),
+					missing_pages: raw.wiki.missing == Some(RawMissing::Warn),
 				}
 			},
 			apps: raw.apps,

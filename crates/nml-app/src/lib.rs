@@ -830,7 +830,7 @@ fn value_text(value: &mlua::Value) -> String {
 }
 
 /// A page as apps see it: `{ path, name, title, output, variables, tags, categories,
-/// tasks }`.
+/// links, wanted, tasks }`.
 fn page_table(lua: &Lua, page: &PageInfo) -> mlua::Result<Table> {
 	let entry = lua.create_table()?;
 	entry.raw_set("path", page.path.as_str())?;
@@ -849,6 +849,14 @@ fn page_table(lua: &Lua, page: &PageInfo) -> mlua::Result<Table> {
 	entry.raw_set(
 		"categories",
 		lua.create_sequence_from(page.categories.iter().map(String::as_str))?,
+	)?;
+	entry.raw_set(
+		"links",
+		lua.create_sequence_from(page.links.iter().map(String::as_str))?,
+	)?;
+	entry.raw_set(
+		"wanted",
+		lua.create_sequence_from(page.wanted.iter().map(String::as_str))?,
 	)?;
 	let tasks = lua.create_table()?;
 	for task in &page.tasks {

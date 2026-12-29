@@ -145,6 +145,11 @@ pub struct PageInfo {
 	pub tags: Vec<String>,
 	/// Its categories (`wiki.category`), in order: paths like `languages/rust`.
 	pub categories: Vec<String>,
+	/// The paths of the pages it refers to, once each, by path: not itself, nor the pages of
+	/// tags and categories.
+	pub links: Vec<String>,
+	/// The names of the pages it refers to that do not exist, once each, by name.
+	pub wanted: Vec<String>,
 }
 
 /// A task, as the query API shows it.
@@ -168,13 +173,15 @@ struct QueryContext {
 }
 
 /// The pages of the workspace, for deferred functions: a list of `{ path, name, title,
-/// url, current, variables, tags, categories }`. `url` is relative to the page being
+/// url, current, variables, tags, categories, links }`. `url` is relative to the page being
 /// linked, `current` tells whether it is that page, and `variables` holds the variables the
-/// page exports (`:export`), as written. `tags` and `categories` list what `wiki.tags` and
-/// `wiki.category` name, trimmed: categories are paths like `languages/rust`. Only
-/// available at link time.
+/// page exports (`:export`), as written, a module's by its full name (`std.nav.category`).
+/// `tags` and `categories` list what `wiki.tags` and `wiki.category` name, trimmed:
+/// categories are paths like `languages/rust`. `links` lists the paths of the pages it
+/// refers to, and `wanted` the names of those it refers to that do not exist. Only available
+/// at link time.
 #[api(
-	returns = "{ path: string, name: string, title: string, url: string, current: boolean, variables: table<string, string>, tags: string[], categories: string[] }[]"
+	returns = "{ path: string, name: string, title: string, url: string, current: boolean, variables: table<string, string>, tags: string[], categories: string[], links: string[], wanted: string[] }[]"
 )]
 fn pages(lua: &Lua) -> mlua::Result<Table> {
 	let context = lua.app_data_ref::<QueryContext>().ok_or_else(|| {
@@ -206,6 +213,14 @@ fn pages(lua: &Lua) -> mlua::Result<Table> {
 		entry.raw_set(
 			"categories",
 			lua.create_sequence_from(page.categories.iter().map(String::as_str))?,
+		)?;
+		entry.raw_set(
+			"links",
+			lua.create_sequence_from(page.links.iter().map(String::as_str))?,
+		)?;
+		entry.raw_set(
+			"wanted",
+			lua.create_sequence_from(page.wanted.iter().map(String::as_str))?,
 		)?;
 		list.raw_push(entry)?;
 	}
@@ -454,6 +469,8 @@ end
 			tasks: Vec::new(),
 			tags: Vec::new(),
 			categories: Vec::new(),
+			links: Vec::new(),
+			wanted: Vec::new(),
 		};
 		// URLs go from the page's output to the others', wherever their sources are.
 		let pages = Arc::new(vec![

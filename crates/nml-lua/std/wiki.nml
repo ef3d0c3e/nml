@@ -176,6 +176,64 @@ function pages()
 	return block("wiki-pages", out)
 end
 
+-- A link to the page of the tag or category `args.name` (`args.kind`), whatever its case:
+-- its name alone if it has none.
+function filed(args)
+	local tag_pages, category_pages = pages_of()
+	local map = args.kind == "tag" and tag_pages or category_pages
+	local text = args.kind == "tag" and "#" .. args.name or args.name
+	local wanted = args.name:lower()
+	for name, page in pairs(map) do
+		if name:lower() == wanted then
+			return nml.element("link", { url = page.url, text })
+		end
+	end
+	return text
+end
+
+function backlinks()
+	local page = current()
+	if not page then return {} end
+	local found = {}
+	for _, other in ipairs(nml.pages()) do
+		for _, link in ipairs(other.links) do
+			if link == page.path then
+				table.insert(found, other)
+				break
+			end
+		end
+	end
+	if #found == 0 then return {} end
+	return block("wiki-backlinks", { page_list(found) })
+end
+
+function wanted()
+	local names, from = {}, {}
+	for _, page in ipairs(nml.pages()) do
+		for _, name in ipairs(page.wanted) do
+			if not from[name] then
+				from[name] = {}
+				table.insert(names, name)
+			end
+			table.insert(from[name], page)
+		end
+	end
+	if #names == 0 then return {} end
+	table.sort(names)
+	local items = {}
+	for _, name in ipairs(names) do
+		local parts = { nml.element("raw", { content = '<span class="nml-missing">' }), name,
+			nml.element("raw", { content = "</span>" }), ", from " }
+		table.sort(from[name], by_title)
+		for i, page in ipairs(from[name]) do
+			if i > 1 then table.insert(parts, ", ") end
+			table.insert(parts, nml.element("link", { url = page.url, page.title }))
+		end
+		table.insert(items, nml.element("list_item", parts))
+	end
+	return block("wiki-wanted", { nml.element("list", items) })
+end
+
 function index()
 	local tag_pages, category_pages = pages_of()
 	local counts, names = {}, {}
@@ -236,6 +294,9 @@ for name, doc in pairs({
 	pages = "The **pages of the tag or category** this page is the page of, and a category's "
 		.. "subcategories.",
 	index = "Every **tag** with how many pages have it, and the **tree of categories**.",
+	backlinks = "The **pages that link to this one**, by title; nothing if none does.",
+	wanted = "The **pages to write**: those pages link to that do not exist, with the pages "
+		.. "that link to each.",
 }) do
 	nml.rule {
 		name = "wiki-" .. name,
@@ -247,4 +308,64 @@ for name, doc in pairs({
 		snippet = ":wiki-" .. name,
 	}
 end
+
+for kind, doc in pairs({
+	tag = "A **link to the page of a tag**: `:tag`memory safety`` shows `#memory safety`.",
+	category = "A **link to the page of a category**: `:category`languages/rust``.",
+}) do
+	nml.rule {
+		name = "wiki-" .. kind .. "-link",
+		atoms = {
+			nml.capture("command", ":" .. kind, "keyword"),
+			"`",
+			nml.capture("name", nml.text, "string"),
+			"`",
+		},
+		handler = function(m, out)
+			local name = m.captures.name:match("^%s*(.-)%s*$")
+			out:add(nml.defer("std.wiki", "filed", { kind = kind, name = name }))
+		end,
+		doc = doc,
+		snippet = ":" .. kind .. "`${1:name}`",
+	}
+end
+
+local function raw(html)
+	return nml.element("raw", { content = html, block = true })
+end
+
+nml.rule {
+	name = "wiki-search",
+	atoms = { nml.line_start, nml.capture("command", ":wiki-search", "keyword"), nml.line_end },
+	handler = function(m, out)
+		out:add(raw('<div class="nml-search"></div>'))
+	end,
+	doc = "A **search box** for the workspace's pages; `/` focuses it. Needs `search = true` in "
+		.. "the `[html]` section of `nml.toml`.",
+	snippet = ":wiki-search",
+}
+
+nml.rule {
+	name = "wiki-graph",
+	atoms = {
+		nml.line_start,
+		nml.capture("command", ":wiki-graph", "keyword"),
+		nml.optional({ " ", nml.capture("local", "local", "keyword") }),
+		nml.optional({ " ", nml.capture("depth", nml.text, "number") }),
+		nml.line_end,
+	},
+	handler = function(m, out)
+		local attributes = ""
+		if m.captures["local"] then
+			attributes = " data-local"
+			local depth = tonumber(m.captures.depth or "")
+			if depth then attributes = attributes .. ' data-depth="' .. math.floor(depth) .. '"' end
+		end
+		out:add(raw('<div class="nml-graph"' .. attributes .. "></div>"))
+	end,
+	doc = "The **graph of the pages** and the links between them: `:wiki-graph local 2` draws "
+		.. "only the pages linked to this one, and those linked to them. Needs `graph = true` in "
+		.. "the `[html]` section of `nml.toml`.",
+	snippet = ":wiki-graph",
+}
 ```

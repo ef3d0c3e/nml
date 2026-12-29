@@ -14,6 +14,12 @@ pub enum Resolved {
 	Value(String),
 	/// The slot cannot be filled. The page shows a visible fallback.
 	Missing(Diagnostic),
+	/// A reference to the page `name`, which is not written yet: no URL, and the name marked
+	/// `nml-missing`.
+	Wanted {
+		name: String,
+		diagnostic: Diagnostic,
+	},
 }
 
 /// What an unfilled slot shows.
@@ -47,6 +53,14 @@ pub fn write(
 				diagnostics.push(diagnostic);
 				if *context != OutputContext::Attribute {
 					value.push_str(FALLBACK);
+				}
+			}
+			Resolved::Wanted { name, diagnostic } => {
+				diagnostics.push(diagnostic);
+				if *context != OutputContext::Attribute {
+					value.push_str("<span class=\"nml-missing\">");
+					escape(&mut value, &name, false);
+					value.push_str("</span>");
 				}
 			}
 		}

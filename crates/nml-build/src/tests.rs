@@ -1882,6 +1882,7 @@ fn preview_pages_as_documents() {
 			values.push(match &page.slots[&id] {
 				Resolved::Value(value) => value.clone(),
 				Resolved::Missing(_) => "??".into(),
+				Resolved::Wanted { name, .. } => name.clone(),
 			});
 		}
 	}
@@ -2406,6 +2407,141 @@ fn run_sessions() {
 	let report = workspace.build();
 	assert_diagnostics!(report.diagnostics, [3017]);
 	assert_eq!(runs(&workspace), 6);
+}
+
+#[test]
+fn prelude() {
+	let workspace = Workspace::new(
+		"prelude",
+		&[
+			(
+				"nml.toml",
+				"prelude = \"/template/page\"\nexclude = [\"template/**\"]\n",
+			),
+			(
+				"template/page.nml",
+				":import std.wiki\n\n:include /template/sidebar\n",
+			),
+			("template/sidebar.nml", "The sidebar.\n"),
+			(
+				"a.nml",
+				":set title = A\n:export wiki.tags = x\n\n# A\n:wiki-tags\n",
+			),
+		],
+	);
+	let report = workspace.build();
+	assert_diagnostics!(report.diagnostics, []);
+	let a = workspace.output("a.html");
+	assert!(a.contains("The sidebar."), "{a}");
+	// The page of a tag starts with it too.
+	let tag = workspace.output("tags/x.html");
+	assert!(tag.contains("The sidebar."), "{tag}");
+
+	// A change of the prelude builds the pages again.
+	workspace.write("template/sidebar.nml", "The menu.\n");
+	workspace.build();
+	assert!(workspace.output("a.html").contains("The menu."));
+	assert!(workspace.output("tags/x.html").contains("The menu."));
+}
+
+#[test]
+fn missing_pages() {
+	let workspace = Workspace::new(
+		"missing-pages",
+		&[
+			("nml.toml", "[wiki]\nmissing = \"warn\"\n"),
+			("a.nml", "# A\nSee [[later#]] and [[later#|soon]].\n"),
+			("b.nml", "# B\n[[later#]] [[other#x]]\n"),
+			("wanted.nml", ":import std.wiki\n# Wanted\n:wiki-wanted\n"),
+		],
+	);
+	let report = workspace.build();
+	// Warnings, not errors: the build succeeds.
+	assert_diagnostics!(report.diagnostics, [3019, 3019, 3019, 3019]);
+	assert!(!report.has_errors());
+	let a = workspace.output("a.html");
+	assert!(
+		a.contains("<a href=\"\"><span class=\"nml-missing\">later</span></a>"),
+		"{a}"
+	);
+	let wanted = workspace.output("wanted.html");
+	assert!(wanted.contains("<span class=\"nml-missing\">later</span>, from <a href=\"a.html\">A</a>, <a href=\"b.html\">B</a>"), "{wanted}");
+	assert!(
+		wanted.contains("<span class=\"nml-missing\">other</span>, from <a href=\"b.html\">B</a>"),
+		"{wanted}"
+	);
+
+	// Written: the links go to it, and it is no longer wanted.
+	workspace.write("later.nml", "# Later\n");
+	let report = workspace.build();
+	assert_diagnostics!(report.diagnostics, [3019]);
+	assert!(
+		workspace
+			.output("a.html")
+			.contains("<a href=\"later.html\">Later</a>")
+	);
+	assert!(!workspace.output("wanted.html").contains(">later<"));
+
+	// By default, an error.
+	workspace.write("nml.toml", "");
+	let report = workspace.build();
+	assert!(report.has_errors());
+}
+
+#[test]
+fn links_to_tags_and_categories() {
+	let workspace = Workspace::new(
+		"tag-links",
+		&[
+			("nml.toml", ""),
+			(
+				"a.nml",
+				":import std.wiki\n:export wiki.tags = memory safety\n:export wiki.category = languages/rust\n# A\nSee :tag`Memory Safety`, :category`languages` and :tag`none`.\n",
+			),
+		],
+	);
+	let report = workspace.build();
+	assert_diagnostics!(report.diagnostics, []);
+	let a = workspace.output("a.html");
+	assert!(
+		a.contains("See <a href=\"tags/memory-safety.html\">#Memory Safety</a>, <a href=\"categories/languages.html\">languages</a> and #none."),
+		"{a}"
+	);
+}
+
+#[test]
+fn backlinks() {
+	let workspace = Workspace::new(
+		"backlinks",
+		&[
+			("nml.toml", ""),
+			("a.nml", "# A\nSee [[c#]] and [[c#]].\n"),
+			("b.nml", "# B\nSee [[c#more]].\n"),
+			(
+				"c.nml",
+				":import std.wiki\n# C\n## More {#more}\n:wiki-backlinks\n",
+			),
+		],
+	);
+	let report = workspace.build();
+	assert_diagnostics!(report.diagnostics, []);
+	let c = workspace.output("c.html");
+	assert!(
+		c.contains("<li><a href=\"a.html\">A</a></li>\n<li><a href=\"b.html\">B</a></li>"),
+		"{c}"
+	);
+
+	// A page no longer links to it: the list follows.
+	workspace.write("a.nml", "# A\nNothing.\n");
+	let report = workspace.build();
+	assert_diagnostics!(report.diagnostics, []);
+	let c = workspace.output("c.html");
+	assert!(!c.contains("a.html") && c.contains("b.html"), "{c}");
+
+	// None: no list.
+	workspace.write("b.nml", "# B\n");
+	workspace.build();
+	assert!(!workspace.output("c.html").contains("wiki-backlinks"));
 }
 
 #[test]

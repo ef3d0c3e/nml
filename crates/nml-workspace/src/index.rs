@@ -25,7 +25,7 @@ use crate::wiki;
 use crate::wiki::TagKind;
 
 /// The version of the schema below. A database with another version is rebuilt.
-pub const SCHEMA_VERSION: i64 = 12;
+pub const SCHEMA_VERSION: i64 = 13;
 
 const SCHEMA: &str = "
 CREATE TABLE meta (key TEXT PRIMARY KEY, value ANY) STRICT;
@@ -936,41 +936,82 @@ impl Index {
 		Ok(values)
 	}
 
-	/// The tags and categories of every page: its path, the kind, and the name, by path
-	/// then tags before categories, in the order the page gives them.
-	pub fn tags(&self) -> Result<Vec<(String, TagKind, String)>> {
-		let mut statement = self.connection.prepare(
-			"SELECT units.path, kind, value FROM tags JOIN units ON units.id = tags.unit
-			ORDER BY units.path, kind = 'category', position",
-		)?;
-		let mut tags = Vec::new();
+	/// How the workspace spells its tags and categories, which are compared whatever their
+	/// case: see [`wiki::Spellings`].
+	pub fn spellings(&self) -> Result<wiki::Spellings> {
+		let mut statement = self
+			.connection
+			.prepare("SELECT unit, kind, value FROM tags")?;
+		let mut filed: Vec<(i64, TagKind, String)> = Vec::new();
 		let mut rows = statement.query([])?;
 		while let Some(row) = rows.next()? {
 			let kind: String = row.get(1)?;
 			if let Some(kind) = TagKind::from_name(&kind) {
-				tags.push((row.get(0)?, kind, row.get(2)?));
+				filed.push((row.get(0)?, kind, row.get(2)?));
+			}
+		}
+		Ok(wiki::Spellings::new(
+			filed
+				.iter()
+				.map(|(unit, kind, name)| (*unit, *kind, name.as_str())),
+		))
+	}
+
+	/// The tags and categories of every page: its path, the kind, and the name as the
+	/// workspace spells it, by path then tags before categories, in the order the page gives
+	/// them, once each.
+	pub fn tags(&self) -> Result<Vec<(String, TagKind, String)>> {
+		let spellings = self.spellings()?;
+		let mut statement = self.connection.prepare(
+			"SELECT units.path, kind, value FROM tags JOIN units ON units.id = tags.unit
+			ORDER BY units.path, kind = 'category', position",
+		)?;
+		let mut tags: Vec<(String, TagKind, String)> = Vec::new();
+		let mut rows = statement.query([])?;
+		while let Some(row) = rows.next()? {
+			let kind: String = row.get(1)?;
+			if let Some(kind) = TagKind::from_name(&kind) {
+				let path: String = row.get(0)?;
+				let value: String = row.get(2)?;
+				let entry = (path, kind, spellings.spell(kind, &value));
+				if !tags.contains(&entry) {
+					tags.push(entry);
+				}
 			}
 		}
 		Ok(tags)
 	}
 
-	/// The paths of the pages with a tag, or in a category or its subcategories, by path.
+	/// The paths of the pages with a tag, or in a category or its subcategories, whatever
+	/// their case, by path.
 	pub fn tagged(&self, kind: TagKind, name: &str) -> Result<Vec<String>> {
 		let mut statement = self.connection.prepare(
-			"SELECT DISTINCT units.path FROM tags JOIN units ON units.id = tags.unit
-			WHERE kind = ?1 AND (value = ?2 OR (?1 = 'category' AND substr(value, 1, length(?2) + 1) = ?2 || '/'))
-			ORDER BY units.path",
+			"SELECT DISTINCT units.path, value FROM tags JOIN units ON units.id = tags.unit
+			WHERE kind = ?1 ORDER BY units.path",
 		)?;
-		let paths = statement
-			.query_map(params![kind.name(), name], |row| row.get(0))?
-			.collect::<rusqlite::Result<_>>()?;
+		let name = wiki::fold(name);
+		let mut paths: Vec<String> = Vec::new();
+		let mut rows = statement.query([kind.name()])?;
+		while let Some(row) = rows.next()? {
+			let path: String = row.get(0)?;
+			let value = wiki::fold(&row.get::<_, String>(1)?);
+			let holds = value == name
+				|| (kind == TagKind::Category
+					&& value.len() > name.len()
+					&& value.starts_with(&name)
+					&& value[name.len()..].starts_with('/'));
+			if holds && paths.last() != Some(&path) {
+				paths.push(path);
+			}
+		}
 		Ok(paths)
 	}
 
-	/// Every tag, or every category, with how many pages it holds, by name. A category
-	/// counts the pages of its subcategories, once each, and categories that only hold
-	/// others are listed too: `a/b` lists `a`.
+	/// Every tag, or every category, as the workspace spells it, with how many pages it
+	/// holds, by name. A category counts the pages of its subcategories, once each, and
+	/// categories that only hold others are listed too: `a/b` lists `a`.
 	pub fn tag_counts(&self, kind: TagKind) -> Result<Vec<(String, usize)>> {
+		let spellings = self.spellings()?;
 		let mut statement = self
 			.connection
 			.prepare("SELECT DISTINCT unit, value FROM tags WHERE kind = ?1")?;
@@ -985,7 +1026,10 @@ impl Index {
 				TagKind::Category => wiki::ancestors(&value).collect(),
 			};
 			for name in names {
-				pages.entry(name.to_string()).or_default().insert(unit);
+				pages
+					.entry(spellings.spell(kind, name))
+					.or_default()
+					.insert(unit);
 			}
 		}
 		Ok(pages
@@ -995,22 +1039,35 @@ impl Index {
 	}
 
 	/// The sections of pages that match `query`, the best first, at most `limit`. Every
-	/// word of the query must match, the last as a prefix too; the page's title and the
-	/// section's heading weigh more than its text. Matches in the snippet are between
-	/// `markers`.
+	/// word of the query must match, the last as a prefix too; the page's title, tags and
+	/// categories, and the section's heading, weigh more than its text. Matches in the
+	/// snippet are between `markers`.
+	///
+	/// `#tag` in the query keeps the pages with a tag that starts so, and `category:path`
+	/// those in a category that starts so; with only those, the first section of each page
+	/// matches.
 	pub fn search(
 		&self,
 		query: &str,
 		limit: usize,
 		markers: (&str, &str),
 	) -> Result<Vec<SearchHit>> {
-		let Some(query) = fts_query(query) else {
-			return Ok(Vec::new());
+		let (words, filters) = search_filters(query);
+		let pages = match filters.is_empty() {
+			true => None,
+			false => Some(self.filtered_pages(&filters)?),
+		};
+		let Some(query) = fts_query(&words) else {
+			return match pages {
+				Some(pages) => self.first_sections(&pages, limit),
+				None => Ok(Vec::new()),
+			};
 		};
 		let mut statement = self.connection.prepare(
 			"SELECT units.path, units.title, units.output, sections.title, sections.anchor,
 			sections.text, sections.path, sections.line,
-			snippet(search, 2, ?2, ?3, '…', 16), bm25(search, 4.0, 8.0, 1.0) AS rank
+			snippet(search, 2, ?2, ?3, '…', 16), bm25(search, 4.0, 8.0, 1.0) AS rank,
+			units.id
 			FROM search
 			JOIN sections ON sections.id = search.rowid
 			JOIN units ON units.id = sections.unit
@@ -1018,24 +1075,107 @@ impl Index {
 			ORDER BY rank, units.path, sections.position
 			LIMIT ?4",
 		)?;
-		let hits = statement
-			.query_map(params![query, markers.0, markers.1, limit as i64], |row| {
-				Ok(SearchHit {
-					unit: row.get(0)?,
-					unit_title: row.get(1)?,
-					output: row.get(2)?,
-					section: StoredSection {
-						title: row.get(3)?,
-						anchor: row.get(4)?,
-						text: row.get(5)?,
-						path: row.get(6)?,
-						line: row.get::<_, i64>(7)? as usize,
-					},
-					snippet: row.get(8)?,
-					rank: row.get(9)?,
+		// With filters, every match, then those of the pages they keep.
+		let sql_limit = if pages.is_some() { -1 } else { limit as i64 };
+		let mut hits = Vec::new();
+		let mut rows = statement.query(params![query, markers.0, markers.1, sql_limit])?;
+		while let Some(row) = rows.next()? {
+			let unit: i64 = row.get(10)?;
+			if pages.as_ref().is_some_and(|pages| !pages.contains(&unit)) {
+				continue;
+			}
+			hits.push(SearchHit {
+				unit: row.get(0)?,
+				unit_title: row.get(1)?,
+				output: row.get(2)?,
+				section: StoredSection {
+					title: row.get(3)?,
+					anchor: row.get(4)?,
+					text: row.get(5)?,
+					path: row.get(6)?,
+					line: row.get::<_, i64>(7)? as usize,
+				},
+				snippet: row.get(8)?,
+				rank: row.get(9)?,
+			});
+			if hits.len() == limit {
+				break;
+			}
+		}
+		Ok(hits)
+	}
+
+	/// The pages that `filters` keep: each must hold.
+	fn filtered_pages(&self, filters: &[SearchFilter]) -> Result<std::collections::HashSet<i64>> {
+		let mut statement = self
+			.connection
+			.prepare("SELECT unit, kind, value FROM tags")?;
+		let mut filed: std::collections::HashMap<i64, Vec<(TagKind, String)>> =
+			std::collections::HashMap::new();
+		let mut rows = statement.query([])?;
+		while let Some(row) = rows.next()? {
+			let kind: String = row.get(1)?;
+			if let Some(kind) = TagKind::from_name(&kind) {
+				filed
+					.entry(row.get(0)?)
+					.or_default()
+					.push((kind, row.get(2)?));
+			}
+		}
+		Ok(filed
+			.into_iter()
+			.filter(|(_, names)| {
+				filters.iter().all(|filter| {
+					names
+						.iter()
+						.any(|(kind, name)| filter.kind == *kind && filter.matches(name))
 				})
-			})?
-			.collect::<rusqlite::Result<_>>()?;
+			})
+			.map(|(unit, _)| unit)
+			.collect())
+	}
+
+	/// The first section of each page of `pages`, by path, at most `limit`.
+	fn first_sections(
+		&self,
+		pages: &std::collections::HashSet<i64>,
+		limit: usize,
+	) -> Result<Vec<SearchHit>> {
+		let mut statement = self.connection.prepare(
+			"SELECT units.id, units.path, units.title, units.output, sections.title, anchor,
+			text, sections.path, line
+			FROM sections JOIN units ON units.id = sections.unit
+			WHERE sections.position = 0 ORDER BY units.path",
+		)?;
+		let mut hits = Vec::new();
+		let mut rows = statement.query([])?;
+		while let Some(row) = rows.next()? {
+			if !pages.contains(&row.get::<_, i64>(0)?) {
+				continue;
+			}
+			let text: String = row.get(6)?;
+			let snippet = match text.char_indices().nth(120) {
+				Some((at, _)) => format!("{}…", &text[..at]),
+				None => text.clone(),
+			};
+			hits.push(SearchHit {
+				unit: row.get(1)?,
+				unit_title: row.get(2)?,
+				output: row.get(3)?,
+				section: StoredSection {
+					title: row.get(4)?,
+					anchor: row.get(5)?,
+					text,
+					path: row.get(7)?,
+					line: row.get::<_, i64>(8)? as usize,
+				},
+				snippet,
+				rank: 0.0,
+			});
+			if hits.len() == limit {
+				break;
+			}
+		}
 		Ok(hits)
 	}
 
@@ -1301,6 +1441,8 @@ fn commit(tx: &Transaction, unit: &StoredUnit) -> Result<i64> {
 		])?;
 	}
 
+	// The page's tags and categories, which search matches like its title.
+	let mut filed = String::new();
 	if unit.role == Role::Page {
 		let mut statement =
 			tx.prepare("INSERT INTO tags (unit, kind, value, position) VALUES (?1, ?2, ?3, ?4)")?;
@@ -1314,6 +1456,8 @@ fn commit(tx: &Transaction, unit: &StoredUnit) -> Result<i64> {
 			let value = export.property("value").unwrap_or_default();
 			for (position, name) in wiki::parse(kind, value).iter().enumerate() {
 				statement.execute(params![id, kind.name(), name, position as i64])?;
+				filed.push(' ');
+				filed.push_str(name);
 			}
 		}
 	}
@@ -1327,7 +1471,7 @@ fn commit(tx: &Transaction, unit: &StoredUnit) -> Result<i64> {
 			statement.execute(params![
 				id,
 				position as i64,
-				unit.title,
+				format!("{}{filed}", unit.title),
 				section.title,
 				section.anchor,
 				section.text,
@@ -1711,6 +1855,51 @@ fn decode_value(json: &Json) -> Result<SerialValue> {
 /// A query of the full-text index from what a person types: each word must match, as
 /// written (FTS5's syntax is not used), and the last also as the start of a word, as it may
 /// not be typed in full yet. `None` if there is no word.
+/// A filter of a search: `#tag`, or `category:path`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct SearchFilter {
+	kind: TagKind,
+	/// What the name starts with, as [`wiki::slug`] makes it, part by part for a category.
+	start: String,
+}
+
+impl SearchFilter {
+	fn matches(&self, name: &str) -> bool {
+		let slug = name
+			.split('/')
+			.map(wiki::slug)
+			.collect::<Vec<_>>()
+			.join("/");
+		slug.starts_with(&self.start)
+	}
+}
+
+/// The words of a query, and its filters.
+fn search_filters(query: &str) -> (String, Vec<SearchFilter>) {
+	let mut words = Vec::new();
+	let mut filters = Vec::new();
+	for token in query.split_whitespace() {
+		let (kind, name) = match (token.strip_prefix('#'), token.strip_prefix("category:")) {
+			(Some(tag), _) => (TagKind::Tag, tag),
+			(_, Some(category)) => (TagKind::Category, category),
+			_ => {
+				words.push(token);
+				continue;
+			}
+		};
+		// `#` alone filters nothing.
+		if name.trim_matches('/').is_empty() {
+			continue;
+		}
+		let start = (name.trim_matches('/').split('/'))
+			.map(|part| wiki::slug(part).trim_end_matches('-').to_string())
+			.collect::<Vec<_>>()
+			.join("/");
+		filters.push(SearchFilter { kind, start });
+	}
+	(words.join(" "), filters)
+}
+
 fn fts_query(query: &str) -> Option<String> {
 	let words: Vec<String> = query
 		.split(|c: char| !c.is_alphanumeric())
@@ -2435,11 +2624,130 @@ mod tests {
 			[("parsing".into(), 1), ("rust".into(), 2)]
 		);
 
+		// Case does not count: names are spelled the way most pages spell them.
+		add(
+			&mut index,
+			"d.nml",
+			Role::Page,
+			"Rust, RUST",
+			"Languages/Rust",
+		);
+		assert_eq!(
+			index.tagged(TagKind::Tag, "RUST").unwrap(),
+			["a.nml", "b.nml", "d.nml"]
+		);
+		assert_eq!(
+			index.tagged(TagKind::Category, "LANGUAGES/rust").unwrap(),
+			["a.nml", "b.nml", "d.nml"]
+		);
+		assert_eq!(
+			index.tag_counts(TagKind::Tag).unwrap(),
+			[("parsing".into(), 1), ("rust".into(), 3)]
+		);
+		assert!(index.tags().unwrap().contains(&(
+			"d.nml".into(),
+			TagKind::Category,
+			"languages/rust".into()
+		)));
+		assert_eq!(
+			(index.tags().unwrap().iter())
+				.filter(|(path, kind, _)| path == "d.nml" && *kind == TagKind::Tag)
+				.count(),
+			1
+		);
+		index.remove("d.nml").unwrap();
+
 		// Committing again replaces them.
 		add(&mut index, "a.nml", Role::Page, "", "");
 		assert_eq!(index.tagged(TagKind::Tag, "rust").unwrap(), ["b.nml"]);
 		index.remove("b.nml").unwrap();
 		assert!(index.tagged(TagKind::Tag, "rust").unwrap().is_empty());
+	}
+
+	#[test]
+	fn search_tags_and_categories() {
+		fn add(index: &mut Index, path: &str, tags: &str, category: &str, text: &str) {
+			let exports = [
+				Export::new(wiki::TAGS_VARIABLE, SymbolKind::Variable, None).with("value", tags),
+				Export::new(wiki::CATEGORY_VARIABLE, SymbolKind::Variable, None)
+					.with("value", category),
+			];
+			let sections = [
+				StoredSection {
+					title: String::new(),
+					anchor: None,
+					text: text.to_string(),
+					path: path.to_string(),
+					line: 0,
+				},
+				StoredSection {
+					title: "More".into(),
+					anchor: Some("more".into()),
+					text: "Details.".into(),
+					path: path.to_string(),
+					line: 2,
+				},
+			];
+			index
+				.commit(&StoredUnit {
+					path,
+					name: path,
+					title: path,
+					role: Role::Page,
+					state: state(1),
+					exports: &exports,
+					uses: &[],
+					dependencies: &[],
+					template: None,
+					output: path,
+					output_range: None,
+					assets: &[],
+					tasks: &[],
+					sections: &sections,
+				})
+				.unwrap();
+		}
+		let mut index = Index::open_in_memory().unwrap();
+		add(
+			&mut index,
+			"rust.nml",
+			"Memory safety, compiled",
+			"languages/systems",
+			"Ownership.",
+		);
+		add(
+			&mut index,
+			"c.nml",
+			"compiled",
+			"languages/systems",
+			"Pointers.",
+		);
+		add(
+			&mut index,
+			"lua.nml",
+			"embeddable",
+			"languages/scripting",
+			"Tables.",
+		);
+		let pages = |query: &str| -> Vec<String> {
+			let mut pages: Vec<_> = (index.search(query, 50, ("[", "]")).unwrap().into_iter())
+				.map(|hit| hit.unit)
+				.collect();
+			pages.dedup();
+			pages
+		};
+		// Tags and categories match like the page's title.
+		assert_eq!(pages("safety"), ["rust.nml"]);
+		assert_eq!(pages("scripting"), ["lua.nml"]);
+		// Filters, alone or with words: the first section of each page, alone.
+		assert_eq!(pages("#compiled"), ["c.nml", "rust.nml"]);
+		assert_eq!(index.search("#compiled", 50, ("", "")).unwrap().len(), 2);
+		assert_eq!(pages("#memory-safety"), ["rust.nml"]);
+		assert_eq!(pages("#MEM"), ["rust.nml"]);
+		assert_eq!(pages("category:languages/sys"), ["c.nml", "rust.nml"]);
+		assert_eq!(pages("category:languages #compiled pointers"), ["c.nml"]);
+		assert!(pages("#nothing").is_empty());
+		assert!(pages("#").is_empty());
 	}
 
 	#[test]

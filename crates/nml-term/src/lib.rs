@@ -673,6 +673,11 @@ impl Writer<'_> {
 				let segment = Segment::new("??", style.with("Unresolved"));
 				out.push(Item::Inline(Inline::Verbatim(segment)));
 			}
+			// A page to write later: its name.
+			Some(Resolved::Wanted { name, .. }) => {
+				let segment = Segment::new(name, style.with("Unresolved"));
+				out.push(Item::Inline(Inline::Text(segment)));
+			}
 		}
 	}
 
