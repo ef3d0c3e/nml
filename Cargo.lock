@@ -3459,7 +3459,7 @@ checksum = "650eef8c711430f1a879fdd01d4745a7deea475becfb90269c06775983bbf086"
 
 [[package]]
 name = "nml-app"
-version = "1.1.0"
+version = "1.2.0"
 dependencies = [
  "crossbeam-channel",
  "mlua",
@@ -3471,7 +3471,7 @@ dependencies = [
 
 [[package]]
 name = "nml-build"
-version = "1.1.0"
+version = "1.2.0"
 dependencies = [
  "nml-diagnostics",
  "nml-document",
@@ -3488,7 +3488,7 @@ dependencies = [
 
 [[package]]
 name = "nml-cli"
-version = "1.1.0"
+version = "1.2.0"
 dependencies = [
  "clap",
  "crossbeam-channel",
@@ -3507,7 +3507,7 @@ dependencies = [
 
 [[package]]
 name = "nml-diagnostics"
-version = "1.1.0"
+version = "1.2.0"
 dependencies = [
  "ariadne",
  "fluent-bundle",
@@ -3519,7 +3519,7 @@ dependencies = [
 
 [[package]]
 name = "nml-diagnostics-macros"
-version = "1.1.0"
+version = "1.2.0"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -3528,14 +3528,14 @@ dependencies = [
 
 [[package]]
 name = "nml-document"
-version = "1.1.0"
+version = "1.2.0"
 dependencies = [
  "nml-source",
 ]
 
 [[package]]
 name = "nml-grammar"
-version = "1.1.0"
+version = "1.2.0"
 dependencies = [
  "nml-diagnostics",
  "nml-source",
@@ -3543,7 +3543,7 @@ dependencies = [
 
 [[package]]
 name = "nml-html"
-version = "1.1.0"
+version = "1.2.0"
 dependencies = [
  "nml-diagnostics",
  "nml-document",
@@ -3554,7 +3554,7 @@ dependencies = [
 
 [[package]]
 name = "nml-lang"
-version = "1.1.0"
+version = "1.2.0"
 dependencies = [
  "blake3",
  "nml-diagnostics",
@@ -3566,7 +3566,7 @@ dependencies = [
 
 [[package]]
 name = "nml-lsp"
-version = "1.1.0"
+version = "1.2.0"
 dependencies = [
  "crossbeam-channel",
  "image",
@@ -3596,7 +3596,7 @@ dependencies = [
 
 [[package]]
 name = "nml-lua"
-version = "1.1.0"
+version = "1.2.0"
 dependencies = [
  "blake3",
  "mlua",
@@ -3611,7 +3611,7 @@ dependencies = [
 
 [[package]]
 name = "nml-lua-macros"
-version = "1.1.0"
+version = "1.2.0"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -3620,7 +3620,7 @@ dependencies = [
 
 [[package]]
 name = "nml-preview"
-version = "1.1.0"
+version = "1.2.0"
 dependencies = [
  "crossbeam-channel",
  "nml-build",
@@ -3628,21 +3628,21 @@ dependencies = [
 
 [[package]]
 name = "nml-render"
-version = "1.1.0"
+version = "1.2.0"
 dependencies = [
  "syntect",
 ]
 
 [[package]]
 name = "nml-source"
-version = "1.1.0"
+version = "1.2.0"
 dependencies = [
  "url",
 ]
 
 [[package]]
 name = "nml-spell"
-version = "1.1.0"
+version = "1.2.0"
 dependencies = [
  "harper-core",
  "nml-diagnostics",
@@ -3656,7 +3656,7 @@ dependencies = [
 
 [[package]]
 name = "nml-term"
-version = "1.1.0"
+version = "1.2.0"
 dependencies = [
  "nml-document",
  "nml-html",
@@ -3667,7 +3667,7 @@ dependencies = [
 
 [[package]]
 name = "nml-workspace"
-version = "1.1.0"
+version = "1.2.0"
 dependencies = [
  "blake3",
  "globset",
