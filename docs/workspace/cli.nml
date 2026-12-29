@@ -1,13 +1,12 @@
-:import std.nav
-:import docs.page
 :export nav.category = Workspace
 :export nav.order = 53
 :export nav.title = Command line
-:include /template/sidebar
 
 # Command line
 
 `nml` has these commands. `nml help <command>` describes each.
+
+Each command works on the workspace in the current directory, or in `root`. Commands that take other arguments are given it as `--root <root>` (or `-r`); the others take it as their argument, or as `--root` too.
 
 ## nml init {#init}
 
@@ -56,7 +55,9 @@ Prints the [[tasks#agenda|agenda]] of the workspace: its open tasks, grouped as 
 nml search [--root <root>] [--limit N] [--json] <words...>
 ```
 
-Searches the text of the workspace's pages. A result is a section: a heading and what follows it, up to the next heading, or the text before a page's first heading. A section matches if it has every word, the last also as the start of a word; case and accents do not count. The best come first: words in headings, then in the page's title, weigh more than words in the text. `--limit` keeps the first `N` (50 by default).
+Searches the text of the workspace's pages. A result is a section: a heading and what follows it, up to the next heading, or the text before a page's first heading. A section matches if it has every word, the last also as the start of a word; case and accents do not count. The best come first: words in headings, then in the page's title, [[variables#tags|tags]] and categories, weigh more than words in the text. `--limit` keeps the first `N` (50 by default).
+
+`#tag` keeps the pages with a tag that starts so, and `category:path` those in a category that starts so: `nml search '#memory-safety' borrow`. With only those, each page they keep matches once, by its first section. The search boxes of [[configuration#search|the web output]] take the same.
 
 Each result is a line, `path:line:column: Page › Heading: text`, the format of `grep --vimgrep`, so that editors and pickers jump to the heading. `--json` prints a list of `{ path, line, page, pageTitle, title, anchor, url, snippet }` instead: `path` and `line` (from 1) are where the section starts, in an included file if it is there; `page` is the page that shows it, and `url` its address in the output, with the heading's anchor. It fails if nothing matches, and updates the workspace's index first, without writing pages.
 
@@ -68,10 +69,10 @@ nml search parser | fzf --ansi | cut -d: -f1,2 | sed 's/:/ +/' | xargs -o nvim
 ## nml pages {#pages}
 
 ```sh
-nml pages [root] [--json]
+nml pages [root] [--json] [--tag <tag>] [--category <path>]
 ```
 
-Lists the workspace's pages, but those the build makes for [[std#wiki-pages|tags and categories]], a line each: the path, the title, the [[variables#tags|tags]] and the categories, separated by tabs. `--json` prints a list of `{ path, name, title, url, tags, categories }`, where `name` is the page's name in references. It updates the workspace's index first, without writing pages.
+Lists the workspace's pages, but those the build makes for [[std#wiki-pages|tags and categories]], a line each: the path, the title, the [[variables#tags|tags]] and the categories, separated by tabs. `--tag` keeps the pages with a tag, and `--category` those in a category or under it, whatever their case. `--json` prints a list of `{ path, name, title, url, tags, categories }`, where `name` is the page's name in references. It updates the workspace's index first, without writing pages.
 
 ## nml graph {#graph}
 
@@ -101,7 +102,7 @@ nml app [--root <root>] <name>
 
 Runs an [[configuration#apps|app]] of the workspace in the foreground, as the language server runs it, until it calls `app.quit()`. It sees the workspace's pages as they are when it starts. What it prints, and its messages and errors, go to stderr. It is loaded again when one of its Lua files changes.
 
-What an app can do, and how to write one, is in [[apps#]].
+What an app can do, and how to write one, is in [[apps#]]. Apps are experimental.
 
 ## nml lsp {#lsp}
 

@@ -1,9 +1,6 @@
-:import std.nav
-:import docs.page
 :export nav.category = Scripting
 :export nav.order = 40
 :export nav.title = Lua in documents
-:include /template/sidebar
 
 # Lua in documents
 

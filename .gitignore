@@ -5,3 +5,5 @@
 # What nml writes in a workspace
 .nml/
 docs/public/
+# The output of the examples.
+examples/*/public/

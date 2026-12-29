@@ -1,9 +1,6 @@
-:import std.nav
-:import docs.page
 :export nav.category = Writing
 :export nav.order = 32
 :export nav.title = Documents and modules
-:include /template/sidebar
 
 # Documents and modules
 
@@ -51,7 +48,7 @@ A module is a library whose syntax, Lua and exported variables a document takes 
 :import lib.glossary as g
 ```
 
-The module's Lua runs in its own namespace, `g` here (by default, the module's last name), and its exported variables are `%g.name%`. The rules it defines — its syntax — become part of the document's grammar. Unlike an include, an import puts no content in the document.
+The module's Lua runs in its own namespace, `g` here (by default, the module's last name), and its exported variables are `%g.name%`. The variables it [[variables#modules|declares]] are set under the namespace too: `:export g.name = …`. The rules it defines — its syntax — become part of the document's grammar. Unlike an include, an import puts no content in the document.
 
 Modules are found in the roots the configuration names: `:import lib.glossary` is `<root of lib>/glossary.nml`.
 

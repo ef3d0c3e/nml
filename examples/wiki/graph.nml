@@ -1,0 +1,7 @@
+:export nav.order = 1
+
+# Graph
+
+Every page of the wiki, and the links between them. Hover a page to see its links, click it to open it; the wheel zooms and dragging moves the view.
+
+:wiki-graph

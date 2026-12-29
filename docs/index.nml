@@ -1,8 +1,5 @@
-:import std.nav
-:import docs.page
 :export nav.order = 0
 :export nav.title = Introduction
-:include /template/sidebar
 
 # NML
 

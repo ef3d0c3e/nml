@@ -1,0 +1,14 @@
+# A sample wiki: tags, categories, search and the graph of pages.
+pages = ["**/*.nml"]
+exclude = ["template/**"]
+# Every page starts with it: the modules pages use, and the sidebar.
+prelude = "/template/prelude"
+
+[html]
+language = "en"
+search = true
+graph = true
+
+# Pages link to pages not written yet: they are warnings, listed on the home page.
+[wiki]
+missing = "warn"

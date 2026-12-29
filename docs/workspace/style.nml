@@ -1,8 +1,5 @@
-:import std.nav
-:import docs.page
 :export nav.category = Workspace
 :export nav.order = 52
-:include /template/sidebar
 
 # Style
 

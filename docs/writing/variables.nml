@@ -1,11 +1,8 @@
-:import std.nav
-:import docs.page
 :set version = 2.1
 :set product = **NML** :: markup, parsed where it is used
 :path logo = /media/diagram.svg
 :export nav.category = Writing
 :export nav.order = 31
-:include /template/sidebar
 
 # Variables
 
@@ -53,6 +50,39 @@ and :lua`nml.parse(
  * Pages that [[documents#import|import]] it as a module see it as `%namespace.name%`.
  * Scripts that list the workspace's pages see it, as [[std#nav|std.nav]] reads `nav.category`.
 
+## Variables of modules {#modules}
+
+A module can read variables that the pages importing it set: [[std#nav|std.nav]] reads where a page goes in the menu. The module declares them, and a page sets them under the module's namespace:
+
+```
+:import std.nav
+:export nav.category = Writing
+```
+
+A module's variable has a full name too, the module's then its own: `std.nav.category`. That is the name scripts see in [[deferred#defer|`nml.pages()`]], and the one a page can write without importing the module. With `:import std.nav as menu`, the page writes `menu.category`.
+
+Names under a module's namespace are the module's: setting one it does not declare, such as `nav.categroy`, is a warning, and so is a value of the wrong kind, such as a word for `nav.order`. A page that sets `nav.category` without importing `std.nav` still files itself in the menu, with a warning to import it; names of the standard library's other modules work the same way.
+
+A module declares a variable with `:declare name = kind`, after the comment it starts with. The `::` lines right above a declaration document it, and editors show them where the variable is set:
+
+```
+:: Where the page goes in the menu.
+:declare category = text
+:: A number that orders the pages of a group.
+:declare order = number
+```
+
+| Kind | |
+|:-----|:-|
+| `text` | Any text. |
+| `number` | A number. |
+| `boolean` | `true` or `false`. |
+| `list` | Names separated by commas. |
+| `paths` | Paths of names separated by `/`, separated by commas: `languages/rust, tools`. |
+| `one of a, b, c` | One of these words. |
+
+Editors complete a variable's value with the values the workspace's pages give it, item by item for a list, and part by part for paths. `like other` after the kind completes it with the values of the module's variable `other` instead: [[std#wiki|std.wiki]] declares `tag_page = text like tags`.
+
 ```
 :export nav.category = Writing
 ```
@@ -61,7 +91,7 @@ and :lua`nml.parse(
 
 ### Tags and categories {#tags}
 
-Two exported variables file a page, for scripts that list pages by subject:
+Two variables of [[std#wiki|std.wiki]] file a page, for scripts that list pages by subject:
 
 | Variable | |
 |:---------|:-|
@@ -69,11 +99,12 @@ Two exported variables file a page, for scripts that list pages by subject:
 | `wiki.category` | Its categories, separated by commas: each a path of names separated by `/`, from the most general. A category holds the pages of the categories under it: `languages` holds `languages/rust`. |
 
 ```
+:import std.wiki
 :export wiki.tags = parsing, type theory
 :export wiki.category = languages/rust, tools
 ```
 
-Spaces around names do not count. Each tag and category gets a page that lists its pages, and [[std#wiki|std.wiki]] shows them; scripts see them in the `tags` and `categories` of [[deferred#defer|`nml.pages()`]]. Only pages are filed.
+Spaces around names do not count, and neither does case: `Rust` and `rust` are one tag, shown the way most pages write it. Each tag and category gets a page that lists its pages, which `` :tag`parsing` `` and `` :category`languages/rust` `` link to; [[std#wiki|std.wiki]] shows them; scripts see them in the `tags` and `categories` of [[deferred#defer|`nml.pages()`]]. Only pages are filed.
 
 ## Built-in variables
 

@@ -1,0 +1,16 @@
+:export nav.category = Concepts
+:export wiki.tags = memory safety
+:export wiki.category = concepts/memory
+
+# Garbage collection
+:wiki-tags
+
+A garbage collector frees the memory a program can no longer reach. [[haskell#]], [[ocaml#]] and [[lua#]] trace what is reachable; [[python#]] counts references. [[rust#]] and [[c#]] have none: the first has [[ownership#]], the second the programmer.
+
+## Tracing
+
+From the roots (the stack, globals), the collector marks every value it reaches, and frees the rest.
+
+## Reference counting
+
+Each value counts the references to it, and is freed when the count reaches zero. Cycles need a tracing pass too.

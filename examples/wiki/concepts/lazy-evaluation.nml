@@ -1,0 +1,8 @@
+:export nav.category = Concepts
+:export wiki.tags = lazy
+:export wiki.category = concepts/evaluation
+
+# Lazy evaluation
+:wiki-tags
+
+A lazy language computes an expression when its value is needed, not when it is written: [[haskell#]] can define the infinite list of primes, and take the first ten. Strict languages like [[ocaml#]] and [[rust#]] have lazy values on demand.

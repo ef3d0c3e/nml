@@ -1,8 +1,5 @@
-:import std.nav
-:import docs.page
 :export nav.category = Writing
 :export nav.order = 27
-:include /template/sidebar
 
 # References
 

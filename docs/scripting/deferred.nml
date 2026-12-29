@@ -1,10 +1,7 @@
-:import std.nav
-:import docs.page
 :import docs.demo
 :export nav.category = Scripting
 :export nav.order = 43
 :export nav.title = Later content
-:include /template/sidebar
 
 # Later content
 
@@ -48,9 +45,11 @@ The count follows pages as they are added and removed, without parsing this page
 | `title` | Its title. |
 | `url` | Its URL, relative to the page being linked. |
 | `current` | Whether it is the page being linked. |
-| `variables` | The variables it [[variables#export|exports]], as written. |
+| `variables` | The variables it [[variables#export|exports]], as written, by name: a [[variables#modules|module's variables]] by their full name, `std.nav.category`. |
 | `tags` | Its [[variables#tags|tags]], a list of strings. |
 | `categories` | Its [[variables#tags|categories]], a list of paths like `languages/rust`. |
+| `links` | The paths of the pages it [[references#|refers to]], once each: not itself, nor the pages of tags and categories. |
+| `wanted` | The names of the pages it refers to that do not exist, once each. |
 
 `nml.tasks()` lists the [[tasks#|tasks]] of the workspace's pages; the page is linked again when they change:
 

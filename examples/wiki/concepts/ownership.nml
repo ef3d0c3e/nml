@@ -1,0 +1,8 @@
+:export nav.category = Concepts
+:export wiki.tags = memory safety
+:export wiki.category = concepts/memory
+
+# Ownership
+:wiki-tags
+
+Ownership frees memory without a [[garbage-collection#|garbage collector]]: each value has one owner, and is freed when its owner goes out of scope. [[rust#]] checks the rules at compile time, see [[rust#borrowing]].

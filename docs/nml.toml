@@ -1,7 +1,9 @@
 # The documentation of NML, written in NML.
 pages = ["**/*.nml"]
-# The template every page includes.
+# The templates, which are not pages.
 exclude = ["template/**"]
+# Every page starts with it: its modules and the sidebar.
+prelude = "/template/prelude"
 
 [html]
 language = "en"
@@ -24,8 +26,3 @@ root = "template"
 [run.python]
 command = ["python3", "{file}"]
 extension = "py"
-
-# The pages of tags and categories, if pages have some, with the sidebar.
-[wiki]
-imports = ["std.nav", "docs.page"]
-include = "/template/sidebar"

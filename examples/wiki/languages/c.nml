@@ -1,0 +1,16 @@
+:export nav.category = Languages
+:export wiki.tags = compiled, manual memory, 
+:export wiki.category = languages/systems
+
+# C
+:wiki-tags
+
+C is the systems language most others are compared with. Memory is managed by hand with `malloc` and `free`: nothing checks that a pointer still points to live memory. [[rust#]] keeps C's control without its [[undefined-behaviour#|undefined behaviour]], and [[lua#]] is written in it.
+
+```c
+#include <stdlib.h>
+
+int *numbers(size_t count) {
+    return malloc(count * sizeof(int));
+}
+```

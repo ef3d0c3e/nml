@@ -1,9 +1,6 @@
-:import std.nav
-:import docs.page
 :export nav.category = Scripting
 :export nav.order = 45
 :export nav.title = API reference
-:include /template/sidebar
 
 # API reference
 

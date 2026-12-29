@@ -1,0 +1,17 @@
+:export nav.order = 0
+
+# Languages wiki
+
+A small wiki about programming languages and the ideas behind them, to try NML's wiki features. Press `/` to search.
+
+ * The languages: [[rust#]], [[c#]], [[haskell#]], [[ocaml#]], [[python#]] and [[lua#]].
+ * The ideas: [[ownership#]], [[garbage-collection#]], [[type-inference#]] and [[lazy-evaluation#]].
+ * How they all link: the [[graph#|graph of the pages]].
+
+## Tags and categories
+
+:wiki-index
+
+## Pages to write
+
+:wiki-wanted

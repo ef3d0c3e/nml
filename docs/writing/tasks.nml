@@ -1,10 +1,7 @@
-:import std.nav
 :import std.agenda
-:import docs.page
 :export nav.category = Writing
 :export nav.order = 30
 :export nav.title = Tasks and agenda
-:include /template/sidebar
 
 # Tasks and agenda
 

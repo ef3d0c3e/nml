@@ -1,11 +1,11 @@
-:import std.nav
-:import docs.page
 :export nav.category = Scripting
 :export nav.order = 46
 :export nav.title = Apps
-:include /template/sidebar
 
 # Apps
+
+> [!warning] Experimental
+> Apps are new in NML 1.2, and only Neovim shows them. Their Lua API may still change in later versions, without the notice the rest of NML gets.
 
 An app is a Lua program that the language server runs for as long as it runs. It builds *views*: documents an editor shows, like the preview of a page, and draws again when the app changes them. A view can have *actions*, run with keys on the element under the cursor, and *forms*, whose fields are edited in place. An app keeps its state, and can read and write files, run programs and load native modules: a mail client or a to-do list can be one.
 
@@ -95,7 +95,7 @@ A view's function and an action's `run` must answer within 5 seconds: the editor
 | `app.spawn(fn, ...)` | Runs `fn` as a task, which can wait with `app.sleep(ms)` while the rest of the app runs. |
 | `app.notify(text, level?)` | Shows a message: `"info"` (the default), `"warn"` or `"error"`. |
 | `app.log(text)`, `print(...)` | Writes to the log. |
-| `app.pages()`, `app.page(path)` | The workspace's pages, as its last build left them: `{ path, name, title, output, variables, tags, categories, tasks }`. `variables` are the page's exports, such as an account's settings. |
+| `app.pages()`, `app.page(path)` | The workspace's pages, as its last build left them: `{ path, name, title, output, variables, tags, categories, links, wanted, tasks }`. `variables` are the page's exports, such as an account's settings. |
 | `app.on_workspace(fn)` | Calls `fn` when the pages change, after a page is saved, and once they are first known. |
 | `app.view(name, fn)` | A view: a document `fn(args)` builds, whenever an editor shows it (`:NmlApp` in Neovim). `args` are the view's arguments, as text. |
 | `app.el.<kind>(spec)`, `app.element(kind, spec)`, `app.parse(text)` | Elements for views, as [[elements#element|`nml.element`]] and `nml.parse` build them. `data = { … }` marks what an element stands for. |

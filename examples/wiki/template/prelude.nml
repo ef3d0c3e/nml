@@ -1,0 +1,5 @@
+:: The start of every page (`prelude` in `nml.toml`): the modules pages use, and the sidebar.
+:import std.nav
+:import std.wiki
+
+:include /template/sidebar

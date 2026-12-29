@@ -1,10 +1,7 @@
-:import std.nav
 :import std.toc
-:import docs.page
 :export nav.category = Scripting
 :export nav.order = 44
 :export nav.title = Standard library
-:include /template/sidebar
 
 # Standard library
 
@@ -47,6 +44,12 @@ It is a `<div class="agenda">` list of days, each a list of tasks.
 | `:wiki-tags` | The page's tags and categories, each a link to its page: a `<div class="wiki-tags">`. |
 | `:wiki-pages` | On the page of a tag or a category, its pages; a category's page lists its subcategories first, with how many pages each holds. |
 | `:wiki-index` | Every tag with how many pages have it, and the tree of categories. |
+| `` :tag`name` `` | A link to the page of a tag, shown `#name`, whatever its case; the name alone if no page has the tag. |
+| `` :category`path` `` | A link to the page of a category. |
+| `:wiki-backlinks` | The pages that link to the page, by title: a `<div class="wiki-backlinks">`. |
+| `:wiki-wanted` | The pages to write: those pages link to but that do not exist, with the pages that link to each. See `missing` in [[configuration#wiki]]. |
+| `:wiki-search` | A box to [[configuration#search|search]] the pages. |
+| `:wiki-graph` | The [[configuration#graph|graph]] of the pages; `:wiki-graph local` of the pages linked to this one, `:wiki-graph local 2` of those linked to them too. |
 
 ```
 :import std.wiki
@@ -74,7 +77,7 @@ Everything about Rust in this wiki:
 :wiki-pages
 ```
 
-The `[wiki]` section of the [[configuration#wiki|configuration]] says where the pages go, and what they include for the site's layout.
+The `[wiki]` section of the [[configuration#wiki|configuration]] says where the pages go. They start with the workspace's [[configuration#prelude|prelude]], like every page, which gives them the site's layout.
 
 ## std.nav {#nav}
 

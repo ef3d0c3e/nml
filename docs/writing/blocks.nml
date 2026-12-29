@@ -1,9 +1,6 @@
-:import std.nav
-:import docs.page
 :export nav.category = Writing
 :export nav.order = 23
 :export nav.title = Quotes and blocks
-:include /template/sidebar
 
 # Quotes and blocks
 

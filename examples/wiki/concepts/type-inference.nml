@@ -1,0 +1,8 @@
+:export nav.category = Concepts
+:export wiki.tags = type inference
+:export wiki.category = concepts/types
+
+# Type inference
+:wiki-tags
+
+Type inference finds the types a program leaves out. Hindley–Milner inference, in [[haskell#]] and [[ocaml#]], finds the most general type of every expression; [[rust#]] infers types within a function only. [[python#]] and [[lua#]] check types as the program runs instead.

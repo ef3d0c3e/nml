@@ -1,0 +1,15 @@
+:export nav.category = Languages
+:export wiki.tags = interpreted, dynamic typing, embeddable
+:export wiki.category = languages/scripting
+
+# Lua
+:wiki-tags
+
+Lua is a small interpreted language, written in [[c#]] to be embedded in other programs: NML's scripts are Lua. It has one data structure, the table, and an incremental [[garbage-collection#|garbage collector]].
+
+```lua
+local counts = {}
+for word in io.read("a"):gmatch("%a+") do
+	counts[word] = (counts[word] or 0) + 1
+end
+```

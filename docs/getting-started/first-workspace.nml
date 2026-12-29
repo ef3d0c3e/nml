@@ -1,9 +1,6 @@
-:import std.nav
-:import docs.page
 :export nav.category = Getting started
 :export nav.order = 11
 :export nav.title = A first workspace
-:include /template/sidebar
 
 # A first workspace
 

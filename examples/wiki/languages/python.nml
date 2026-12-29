@@ -1,0 +1,8 @@
+:export nav.category = Languages
+:export wiki.tags = interpreted, dynamic typing
+:export wiki.category = languages/scripting
+
+# Python
+:wiki-tags
+
+Python is an interpreted language with dynamic typing: a variable has no type, its value does. Memory is reclaimed by reference counting, with a cycle collector ([[garbage-collection#]]). Like [[lua#]], it is often embedded in other programs.

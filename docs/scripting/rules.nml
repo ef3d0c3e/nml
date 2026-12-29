@@ -1,10 +1,7 @@
-:import std.nav
-:import docs.page
 :import docs.demo
 :export nav.category = Scripting
 :export nav.order = 42
 :export nav.title = Defining syntax
-:include /template/sidebar
 
 # Defining syntax
 

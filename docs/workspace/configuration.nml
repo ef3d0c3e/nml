@@ -1,8 +1,5 @@
-:import std.nav
-:import docs.page
 :export nav.category = Workspace
 :export nav.order = 50
-:include /template/sidebar
 
 # Configuration
 
@@ -18,8 +15,17 @@
 | `exclude` | `[]` | Patterns of files that are not pages, even if `pages` matches them. |
 | `output` | `"public"` | Where pages are written, relative to the root. |
 | `database` | `".nml/index.db"` | The workspace's [[building#index|index]], relative to the root. |
+| `prelude` | none | A file every page starts with: see [[#prelude]]. |
 
 The other `.nml` files are libraries: see [[documents#libraries]]. Patterns are globs: `*` matches within a directory, `**` across directories.
+
+### Prelude {#prelude}
+
+`prelude` names a file every page starts with, as `:include` takes it from the root: what pages share, so each holds only its own content. Its [[documents#prologue|prologue]] comes before the page's, and its content after the page's prologue, before the page's own. This documentation's imports the modules its pages use, then includes the sidebar:
+
+:lua`nml.element("code_block", { code = nml.read("/template/prelude.nml"), numbers = false })`
+
+A page sets its variables after the prelude's prologue, so the prelude's content sees them; it can import a module the prelude imports again. The pages the build makes for [[std#wiki-pages|tags and categories]] start with it too. A change of the prelude builds every page again.
 
 ## HTML {#html}
 
@@ -41,39 +47,38 @@ See [[style#]].
 
 ### Search {#search}
 
-With `search = true`, the build writes the text of every page to `nml-search.json`, and a script, `nml-search.js`, that every page loads to search it in the browser, with no server. A section matches if each word typed starts one of its words, in its text, its heading or its page's title; headings, then page titles, weigh more, and case and accents do not count.
+With `search = true`, the build writes the text of every page to `nml-search.json`, and a script, `nml-search.js`, that every page loads to search it in the browser, with no server. A section matches if each word typed starts one of its words, in its text, its heading, or its page's title, [[variables#tags|tags]] and categories; headings, then pages', weigh more, and case and accents do not count. `#tag` keeps the pages with a tag that starts so, and `category:path` those in a category that starts so.
 
-Every element with the class `nml-search` becomes a search box; `/` focuses the first. A page without one opens a search dialog on `/`. This documentation has one in its sidebar:
+[[std#wiki|std.wiki]]'s `:wiki-search` places a search box; `/` focuses the first. A page without one opens a search dialog on `/`. This documentation has one in its sidebar:
 
-````
-:raw
 ```
-<div class="nml-search"></div>
+:import std.wiki
+
+:wiki-search
 ```
-````
+
+The box is an element with the class `nml-search`: any such element, `<div class="nml-search"></div>` written with `:raw`, becomes one.
 
 `nml serve` and the editors' preview search the pages as they were last saved. [[cli#search|`nml search`]] searches the same text from the command line.
 
 ### Graph {#graph}
 
-With `graph = true`, the build writes the pages and the [[references#|references]] between them to `nml-graph.json`, and a script, `nml-graph.js`, that every page loads to draw them. Every element with the class `nml-graph` becomes a drawing of the whole graph; with `data-local`, of the pages linked to the page or from it, and with `data-depth="2"`, of those linked to them too:
+With `graph = true`, the build writes the pages and the [[references#|references]] between them to `nml-graph.json`, and a script, `nml-graph.js`, that every page loads to draw them. [[std#wiki|std.wiki]]'s `:wiki-graph` draws the whole graph; `:wiki-graph local`, the pages linked to the page or from it, and `:wiki-graph local 2`, those linked to them too:
 
-````
-:raw
 ```
-<div class="nml-graph"></div>
-<div class="nml-graph" data-local data-depth="2"></div>
+:import std.wiki
+
+:wiki-graph
+:wiki-graph local 2
 ```
-````
+
+The drawing is an element with the class `nml-graph`, with `data-local` and `data-depth="2"`: such an element written with `:raw` becomes one too.
 
 A page links to itself, and hovering it shows its links. Pages are coloured by the first part of their first [[variables#tags|category]], and a list shows only the pages with a tag. The wheel zooms, and dragging moves the view. [[cli#graph|`nml graph`]] gives the same graph to other programs.
 
 The pages of this documentation:
 
-:raw
-```
-<div class="nml-graph"></div>
-```
+:wiki-graph
 
 ## Renderers {#render}
 
@@ -146,20 +151,15 @@ The `[wiki]` section configures the pages the build makes for [[std#wiki-pages|t
 | `generate` | `true` | Whether the build makes them. |
 | `tags` | `"tags"` | Where the pages of tags go, in the output directory. |
 | `categories` | `"categories"` | Where the pages of categories go. |
-| `imports` | `[]` | Modules the pages import, besides `std.wiki`. |
-| `include` | none | A file the pages include before their title, as `:include` takes it: the site's layout. |
+| `missing` | `"error"` | What a reference to a page that does not exist is: an error, or with `"warn"`, a warning, for a page to write later. |
 
-This documentation's pages include its sidebar:
+Like every page, they start with the [[#prelude]], which has the site's layout.
 
-```
-[wiki]
-imports = ["std.nav", "docs.page"]
-include = "/template/sidebar"
-```
+In a wiki, pages link to pages not written yet. With `missing = "warn"`, such a reference is a warning: it shows the page's name, in the colour of errors, and leads nowhere until the page exists. [[std#wiki|std.wiki]]'s `:wiki-wanted` lists those pages, with the pages that link to each.
 
 ## Apps {#apps}
 
-The `[apps]` section declares the workspace's apps: Lua programs the language server runs for as long as it runs. Each is the Lua file it starts from, or a directory with an `init.lua`:
+The `[apps]` section declares the workspace's [[apps#|apps]], which are experimental: Lua programs the language server runs for as long as it runs. Each is the Lua file it starts from, or a directory with an `init.lua`:
 
 ```
 [apps]

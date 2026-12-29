@@ -1,12 +1,9 @@
-:: The sidebar of every page: the site's name, and the pages by category (`std.nav`).
-:: A page imports `std.nav`, sets its place in the menu, then includes it:
+:: The sidebar of every page: the site's name, a search box, and the pages by category
+:: (`std.nav`). The prelude includes it; a page sets its place in the menu:
 ::
 :: ```nml
-:: :import std.nav
-:: :import docs.page
 :: :export nav.category = Writing
 :: :export nav.order = 1
-:: :include /template/sidebar
 :: ```
 
 :layout sidebar
@@ -47,10 +44,7 @@
 </script>
 ```
 
-:raw
-```
-<div class="nml-search"></div>
-```
+:wiki-search
 
 :nav
 :end

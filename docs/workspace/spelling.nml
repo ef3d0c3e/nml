@@ -1,9 +1,6 @@
-:import std.nav
-:import docs.page
 :export nav.category = Workspace
 :export nav.order = 54
 :export nav.title = Spelling and grammar
-:include /template/sidebar
 
 # Spelling and grammar
 

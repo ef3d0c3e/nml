@@ -1,0 +1,9 @@
+:: The page of the tag `memory safety`, written by hand: it replaces the one the build makes.
+:export wiki.tag_page = memory safety
+:export nav.hidden = true
+
+# Memory safety
+
+A program is memory safe when it never reads or writes memory it should not: freed memory, past the end of an array. [[c#]] leaves it to the programmer; the pages below get it another way.
+
+:wiki-pages

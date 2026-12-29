@@ -1,9 +1,6 @@
-:import std.nav
-:import docs.page
 :export nav.category = Writing
 :export nav.order = 26
 :export nav.title = Media and figures
-:include /template/sidebar
 
 # Media and figures
 

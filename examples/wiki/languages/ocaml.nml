@@ -1,0 +1,8 @@
+:export nav.category = Languages
+:export wiki.tags = compiled, type inference
+:export wiki.category = languages/functional
+
+# OCaml
+:wiki-tags
+
+OCaml is a functional language of the ML family, strict where [[haskell#]] is lazy. Its [[type-inference#|type inference]] needs almost no annotations, and its garbage collector ([[garbage-collection#]]) is fast enough for compilers: the first [[rust#]] compiler was written in OCaml.

@@ -1,9 +1,6 @@
-:import std.nav
-:import docs.page
 :export nav.category = Writing
 :export nav.order = 28
 :export nav.title = Math and diagrams
-:include /template/sidebar
 
 # Math and diagrams
 

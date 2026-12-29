@@ -1,9 +1,6 @@
-:import std.nav
-:import docs.page
 :export nav.category = Writing
 :export nav.order = 20
 :export nav.title = Text
-:include /template/sidebar
 
 # Text
 

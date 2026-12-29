@@ -1,0 +1,12 @@
+:export nav.category = Languages
+:export wiki.tags = compiled, type inference, lazy
+:export wiki.category = languages/functional
+
+# Haskell
+:wiki-tags
+
+Haskell is a pure functional language. Its evaluation is lazy (see [[lazy-evaluation#]]): an expression is computed when its value is needed. Its types are inferred with Hindley–Milner [[type-inference#|type inference]], like [[ocaml#]]'s, and its memory is reclaimed by [[garbage-collection#]].
+
+```haskell
+primes = sieve [2..] where sieve (p:xs) = p : sieve [x | x <- xs, x `mod` p /= 0]
+```

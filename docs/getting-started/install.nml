@@ -1,8 +1,5 @@
-:import std.nav
-:import docs.page
 :export nav.category = Getting started
 :export nav.order = 10
-:include /template/sidebar
 
 # Installation
 

@@ -1,0 +1,24 @@
+:export nav.category = Languages
+:export wiki.tags = compiled, memory safety, type inference
+:export wiki.category = languages/systems
+
+# Rust
+:wiki-tags
+
+Rust is a systems language like [[c#]], without its undefined behaviour: memory is managed by [[ownership#]] instead of a [[garbage-collection#|garbage collector]].
+
+## Ownership and borrowing {#borrowing}
+
+Every value has one owner; references borrow it, and the borrow checker proves at compile time that no reference outlives its value. See [[ownership#]].
+
+## Types
+
+Its type system comes from the ML family, like [[ocaml#]]'s: algebraic data types, pattern matching, and local [[type-inference#|type inference]].
+
+```rust
+fn main() {
+    let words = vec!["borrow", "own", "move"];
+    let longest = words.iter().max_by_key(|w| w.len());
+    println!("{longest:?}");
+}
+```
