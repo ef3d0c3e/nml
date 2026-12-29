@@ -36,6 +36,13 @@ pub trait Resolver: Send + Sync {
 	/// When the build started, in seconds since the Unix epoch: the same for every unit.
 	fn time(&self) -> i64;
 
+	/// The file the page at `page` starts with, as `:include` takes it from the workspace
+	/// root, if the workspace has one: `prelude` of the configuration. Only pages have one.
+	fn prelude(&self, page: &str) -> Option<String> {
+		let _ = page;
+		None
+	}
+
 	/// The keywords of the states of task headings: `[agenda]` of the configuration.
 	fn task_states(&self) -> nml_document::TaskStates {
 		nml_document::TaskStates::default()
@@ -243,9 +250,17 @@ pub struct MemoryResolver {
 	/// The runners, by name, with the results of the code they ran: the files of a result
 	/// are in `files`, under `runs/<code>/`.
 	pub runs: HashMap<String, HashMap<String, nml_render::RunResult>>,
+	/// The prelude of every file but itself, as `:include` takes it.
+	pub prelude: Option<String>,
 }
 
 impl Resolver for MemoryResolver {
+	fn prelude(&self, page: &str) -> Option<String> {
+		let prelude = self.prelude.as_ref()?;
+		let resolved = resolve_path(page, prelude)?;
+		(resolved != page).then(|| prelude.clone())
+	}
+
 	fn include(&self, from: &str, path: &str) -> Result<(String, Arc<Source>), ResolveError> {
 		let not_found = || ResolveError::NotFound { path: path.into() };
 		let resolved = resolve_path(from, path).ok_or_else(not_found)?;

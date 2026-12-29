@@ -23,13 +23,23 @@
 :: The menu is a `<nav class="nav">` list; the current page's item has the class `current`,
 :: and a group's item the class `category`.
 
+:: The group of the menu the page is in. Pages without one come first.
+:declare category = text
+:: A number, to order the pages of a group; then by title. Groups come in the order of their
+:: first page, then by name.
+:declare order = number
+:: What the menu shows, instead of the page's title.
+:declare title = text
+:: `true` to leave the page out of the menu, as the pages of tags and categories are.
+:declare hidden = boolean
+
 :lua
 ```
 function menu()
 	local groups, names = {}, {}
 	for _, page in ipairs(nml.pages()) do
-		if page.variables["nav.hidden"] ~= "true" then
-			local category = page.variables["nav.category"] or ""
+		if page.variables["std.nav.hidden"] ~= "true" then
+			local category = page.variables["std.nav.category"] or ""
 			if not groups[category] then
 				groups[category] = {}
 				table.insert(names, category)
@@ -38,7 +48,7 @@ function menu()
 		end
 	end
 	local function order(page)
-		return tonumber(page.variables["nav.order"]) or math.huge
+		return tonumber(page.variables["std.nav.order"]) or math.huge
 	end
 	-- Pages without a category first; then the groups in the order of their first page,
 	-- then by name.
@@ -61,7 +71,7 @@ function menu()
 		end)
 		local links = {}
 		for _, page in ipairs(pages) do
-			local title = page.variables["nav.title"] or page.title
+			local title = page.variables["std.nav.title"] or page.title
 			table.insert(links, nml.element("list_item", {
 				classes = page.current and { "current" } or nil,
 				nml.element("link", { url = page.url, title }),

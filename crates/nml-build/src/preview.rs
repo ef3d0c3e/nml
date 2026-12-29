@@ -304,6 +304,7 @@ impl Preview {
 		};
 		let resolver: Arc<dyn Resolver> = Arc::new(
 			WorkspaceResolver::new(self.root.clone(), self.config.modules.clone())
+				.with_prelude(&self.config)
 				.with_overlay(self.overlay.clone())
 				// Blocks run when the workspace is built, not on every edit.
 				.with_runs(

@@ -41,6 +41,7 @@ pub fn tangle(root: &Path) -> Result<TangleReport, BuildError> {
 	let scan = nml_workspace::scan(&root, &config, &index)?;
 	let resolver: Arc<dyn Resolver> = Arc::new(
 		WorkspaceResolver::new(root.clone(), config.modules.clone())
+			.with_prelude(&config)
 			.with_runs(
 				config.runners.clone(),
 				crate::run_cache(&root, &config),

@@ -171,7 +171,10 @@ pub(crate) fn expand_paths(lower: &Lower<'_, '_>, text: &str) -> String {
 			.find('%')
 			.map(|end| &after[..end])
 			.filter(|name| is_variable_name(name))
-			.and_then(|name| Some((name, lower.variables.get(name)?)));
+			.and_then(|name| {
+				let key = crate::declare::local_key(&lower.modules, name);
+				Some((name, lower.variables.get(&key)?))
+			});
 		match variable {
 			Some((name, variable)) => {
 				out.push_str(variable.value.content().trim());
@@ -203,7 +206,9 @@ fn set(lower: &mut Lower<'_, '_>, m: &RuleMatch, export: bool, path: bool) {
 		lower.diagnostics.push(error(kind));
 		return;
 	}
-	if let Some(first) = lower.variables.get(text) {
+	let resolved = crate::declare::resolve(lower, text);
+	let key = crate::declare::local_key(&lower.modules, text);
+	if let Some(first) = lower.variables.get(&key) {
 		let kind = DiagnosticKind::VariableAlreadySet { name: text.into() };
 		let first = DiagnosticMessage::fluent(first.name.clone(), "first");
 		lower.diagnostics.push(error(kind).with(first));
@@ -244,6 +249,7 @@ fn set(lower: &mut Lower<'_, '_>, m: &RuleMatch, export: bool, path: bool) {
 			}
 		}
 	}
+	crate::declare::check(lower, &name, &resolved, &value);
 	if export {
 		let title = match path {
 			true => value.content().to_string(),
@@ -252,14 +258,12 @@ fn set(lower: &mut Lower<'_, '_>, m: &RuleMatch, export: bool, path: bool) {
 				plain_text(&nml_grammar::parse_inline(lower.language().rules(), source).nodes)
 			}
 		};
-		let export = Export::new(text, SymbolKind::Variable, None)
+		let export = Export::new(&resolved.name, SymbolKind::Variable, None)
 			.with("title", title)
 			.with("value", value.content());
 		lower.export(export, name.clone());
 	}
-	lower
-		.variables
-		.insert(text.into(), Variable { name, value, path });
+	lower.variables.insert(key, Variable { name, value, path });
 }
 
 /// A variable's value as written at `token`, the rest of its line: without the comment that
@@ -293,7 +297,8 @@ struct Substituting(Vec<String>);
 fn substitute(lower: &mut Lower<'_, '_>, m: &RuleMatch) {
 	let name = m.capture("name").unwrap().token.clone();
 	let error = |kind| Diagnostic::new(kind, DiagnosticMessage::new(name.clone()));
-	let Some(variable) = lower.variables.get(name.content()).cloned() else {
+	let key = crate::declare::local_key(&lower.modules, name.content());
+	let Some(variable) = lower.variables.get(&key).cloned() else {
 		let kind = DiagnosticKind::UndefinedVariable {
 			name: name.content().into(),
 		};
@@ -335,7 +340,7 @@ fn value_source(value: &nml_source::Token) -> Arc<nml_source::Source> {
 }
 
 /// Dot-separated words: `nml.reference_key`, `title`.
-fn is_variable_name(name: &str) -> bool {
+pub(crate) fn is_variable_name(name: &str) -> bool {
 	name.split('.').all(|part| {
 		let mut chars = part.chars();
 		chars.next().is_some_and(|c| c.is_alphabetic() || c == '_')

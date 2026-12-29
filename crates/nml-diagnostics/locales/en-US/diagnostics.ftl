@@ -76,6 +76,15 @@ diagnostic-invalid-reference = `{ $target }` is not a reference: write `name`, `
 diagnostic-invalid-variable-name = `{ $name }` is not a variable name
 diagnostic-unknown-variable = `{ $name }` is not a variable of NML
 diagnostic-variable-already-set = `{ $name }` is already set
+diagnostic-invalid-variable-kind = `{ $kind }` is not a kind of variable: write `text`, `number`, `boolean`, `list`, `paths` or `one of a, b, c`, then optionally `like other`
+diagnostic-undeclared-variable = `{ $module }` declares no such variable
+    .suggestion = did you mean `{ $suggestion }`?
+diagnostic-implicit-module-variable = `{ $name }` is a variable of `{ $module }`, which this page does not import: add `:import { $module }`
+diagnostic-invalid-variable-value = `{ $name }` is { $kind ->
+        [number] a number
+        [boolean] `true` or `false`
+       *[other] { $kind }
+    }
 diagnostic-undefined-variable = `{ $name }` is not set
 diagnostic-variable-cycle = `{ $name }` refers to itself
     .first = first set here

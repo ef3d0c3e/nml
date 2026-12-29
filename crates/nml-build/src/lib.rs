@@ -231,7 +231,8 @@ pub fn build_with(root: &Path, options: BuildOptions) -> Result<BuildReport, Bui
 	let resolver: Arc<dyn Resolver> = Arc::new(
 		WorkspaceResolver::new(root.clone(), config.modules.clone())
 			.with_runs(config.runners.clone(), runs.clone(), options.run)
-			.with_task_states(config.agenda.clone()),
+			.with_task_states(config.agenda.clone())
+			.with_prelude(&config),
 	);
 	let scan = nml_workspace::scan(&root, &config, &index)?;
 	let mut builder = Builder {
@@ -1354,6 +1355,8 @@ pub struct WorkspaceResolver {
 	overlay: HashMap<String, String>,
 	/// When the resolver was created: the start of the build.
 	time: i64,
+	/// The configuration, for the prelude of its pages.
+	config: Option<Arc<Config>>,
 }
 
 impl WorkspaceResolver {
@@ -1366,6 +1369,7 @@ impl WorkspaceResolver {
 			execute: false,
 			states: nml_document::TaskStates::default(),
 			overlay: HashMap::new(),
+			config: None,
 			time: std::time::SystemTime::now()
 				.duration_since(std::time::UNIX_EPOCH)
 				.map_or(0, |elapsed| elapsed.as_secs() as i64),
@@ -1392,6 +1396,12 @@ impl WorkspaceResolver {
 		self
 	}
 
+	/// Pages start with the prelude of `config`.
+	pub fn with_prelude(mut self, config: &Config) -> Self {
+		self.config = Some(Arc::new(config.clone()));
+		self
+	}
+
 	/// Files whose content is taken from memory instead of the disk.
 	pub fn with_overlay(mut self, overlay: HashMap<String, String>) -> Self {
 		self.overlay = overlay;
@@ -1408,6 +1418,16 @@ impl WorkspaceResolver {
 }
 
 impl Resolver for WorkspaceResolver {
+	fn prelude(&self, page: &str) -> Option<String> {
+		let config = self.config.as_ref()?;
+		let prelude = config.prelude.as_ref()?;
+		let generated = page.starts_with(&format!("{}/", nml_workspace::wiki::GENERATED_DIR));
+		let is_page = generated || config.is_page(Path::new(page));
+		// Not the prelude itself, if it is a page.
+		let itself = resolve_path(page, prelude).is_some_and(|resolved| resolved == page);
+		(is_page && !itself).then(|| prelude.clone())
+	}
+
 	fn asset(&self, from: &str, path: &str) -> Result<(String, String), ResolveError> {
 		let not_found = |path: &str| ResolveError::NotFound { path: path.into() };
 		let resolved = resolve_file(from, path).ok_or_else(|| not_found(path))?;

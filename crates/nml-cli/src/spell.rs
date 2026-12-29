@@ -36,7 +36,9 @@ fn check(root: &Path, files: &[PathBuf]) -> Result<usize, Box<dyn std::error::Er
 			.map(std::fs::canonicalize)
 			.collect::<Result<_, _>>()?,
 	};
-	let resolver = Arc::new(WorkspaceResolver::new(root.clone(), config.modules.clone()));
+	let resolver = Arc::new(
+		WorkspaceResolver::new(root.clone(), config.modules.clone()).with_prelude(&config),
+	);
 	let language = nml_build::language();
 	let mut cache = nml_spell::Cache::default();
 	let mut seen = std::collections::HashSet::new();

@@ -12,13 +12,33 @@
 :: * `:wiki-pages`, on the page of a tag or a category, lists its pages; a category's page
 ::   lists its subcategories first.
 :: * `:wiki-index` lists every tag, with how many pages have it, and the tree of categories.
+:: * `` :tag`memory safety` `` is a link to the page of a tag, and `` :category`languages/rust` ``
+::   to that of a category.
+:: * `:wiki-backlinks` lists the pages that link to the page, by title.
+:: * `:wiki-wanted` lists the pages to write: those that pages link to but do not exist, with
+::   the pages that link to each. `missing = "warn"` in the `[wiki]` section of `nml.toml`
+::   makes such links warnings instead of errors.
+:: * `:wiki-search` is a box to search the pages, and `:wiki-graph` draws how they link:
+::   `:wiki-graph local` only the pages linked to this one, `:wiki-graph local 2` those linked
+::   to them too. They need `search` and `graph` in the `[html]` section of `nml.toml`.
 ::
 :: The build makes a page for each tag and category. A page that exports
 :: `wiki.tag_page = <tag>` or `wiki.category_page = <category>` is that tag's or category's
 :: page instead: it shows the list with `:wiki-pages`.
 ::
 :: The lists are made when the page is linked, so they follow pages as they change. They are
-:: `<div class="wiki-tags">`, `"wiki-pages"` and `"wiki-index"`.
+:: `<div class="wiki-tags">`, `"wiki-pages"`, `"wiki-index"`, `"wiki-backlinks"` and
+:: `"wiki-wanted"`.
+
+:: The page's tags, separated by commas. Case does not count.
+:declare tags = list
+:: The page's categories, separated by commas: each a path of names separated by `/`, from
+:: the most general, `languages/rust`. A category holds the pages of the categories under it.
+:declare category = paths
+:: The tag this page is the page of, instead of the one the build makes.
+:declare tag_page = text like tags
+:: The category this page is the page of, instead of the one the build makes.
+:declare category_page = text like category
 
 :lua
 ```
@@ -29,7 +49,7 @@ local function pages_of()
 	local tags, categories = {}, {}
 	for _, page in ipairs(nml.pages()) do
 		local generated = page.path:sub(1, #GENERATED) == GENERATED
-		for variable, map in pairs({ ["wiki.tag_page"] = tags, ["wiki.category_page"] = categories }) do
+		for variable, map in pairs({ ["std.wiki.tag_page"] = tags, ["std.wiki.category_page"] = categories }) do
 			local name = page.variables[variable]
 			if name then
 				name = name:match("^%s*(.-)%s*$")
@@ -103,8 +123,8 @@ end
 function pages()
 	local page = current()
 	if not page then return {} end
-	local tag = page.variables["wiki.tag_page"]
-	local category = page.variables["wiki.category_page"]
+	local tag = page.variables["std.wiki.tag_page"]
+	local category = page.variables["std.wiki.category_page"]
 	local out = {}
 	if tag then
 		tag = tag:match("^%s*(.-)%s*$")

@@ -1291,10 +1291,13 @@ fn std_modules() {
 				"index.nml",
 				":import std.nav\n:export nav.order = 1\n\n# Home\n:nav\n",
 			),
-			("docs/guide.nml", ":export nav.category = Docs\n# Guide\n"),
+			(
+				"docs/guide.nml",
+				":import std.nav\n:export nav.category = Docs\n# Guide\n",
+			),
 			(
 				"docs/faq.nml",
-				":export nav.category = Docs\n:export nav.order = 1\n# FAQ\n",
+				":import std.nav\n:export nav.category = Docs\n:export nav.order = 1\n# FAQ\n",
 			),
 		],
 	);
@@ -1313,7 +1316,10 @@ fn std_modules() {
 	);
 
 	// A page's navigation variables are part of what menus show.
-	workspace.write("docs/guide.nml", ":export nav.category = Guides\n# Guide\n");
+	workspace.write(
+		"docs/guide.nml",
+		":import std.nav\n:export nav.category = Guides\n# Guide\n",
+	);
 	let report = workspace.build();
 	assert_eq!(report.written, ["docs/guide.nml", "index.nml"]);
 	let index = workspace.output("index.html");
@@ -1328,7 +1334,7 @@ fn std_modules() {
 	);
 	workspace.write(
 		"docs/guide.nml",
-		":export nav.category = Guides\n:export nav.order = 0\n# Guide\n",
+		":import std.nav\n:export nav.category = Guides\n:export nav.order = 0\n# Guide\n",
 	);
 	workspace.build();
 	let index = workspace.output("index.html");
@@ -2404,7 +2410,11 @@ fn run_sessions() {
 
 #[test]
 fn deferred_slots_see_tags_and_categories() {
-	let wiki = r#":lua
+	let wiki = r#":declare tags = list
+:declare category = paths
+:declare tag_page = text
+:declare category_page = text
+:lua
 ```
 function list()
 	local lines = {}
@@ -2429,7 +2439,7 @@ end
 			),
 			(
 				"rust.nml",
-				":export wiki.tags = rust ,  parsing\n:export wiki.category = languages / rust\n# Rust\n",
+				":import std.wiki\n:export wiki.tags = rust ,  parsing\n:export wiki.category = languages / rust\n# Rust\n",
 			),
 			("modules/std/wiki.nml", wiki),
 		],
@@ -2445,7 +2455,7 @@ end
 	// New tags: the page that lists them is relinked.
 	workspace.write(
 		"rust.nml",
-		":export wiki.tags = rust\n:export wiki.category = languages/rust, tools\n# Rust\n",
+		":import std.wiki\n:export wiki.tags = rust\n:export wiki.category = languages/rust, tools\n# Rust\n",
 	);
 	let report = workspace.build();
 	// With the page of the new category, `tools`.
@@ -2598,7 +2608,7 @@ fn graph_of_pages() {
 			("nml.toml", "exclude = [\"parts/**\"]\n"),
 			(
 				"a.nml",
-				":export wiki.tags = start\n# A {#top}\nSee [[b#]], [[b#detail]] and [[#detail]].\nAgain [[top]]. [[nowhere#]]\n:include parts/more\n",
+				":import std.wiki\n:export wiki.tags = start\n# A {#top}\nSee [[b#]], [[b#detail]] and [[#detail]].\nAgain [[top]]. [[nowhere#]]\n:include parts/more\n",
 			),
 			("b.nml", "# B\n## Detail {#detail}\nBack to [[a#top]].\n"),
 			("c.nml", "# \"C\"\nAlone.\n"),
@@ -2638,7 +2648,10 @@ fn graph_in_the_output() {
 		&[
 			("nml.toml", "[html]\ngraph = true\nsearch = true\n"),
 			("index.nml", "# Home\nSee [[guide#]].\n"),
-			("docs/guide.nml", ":export wiki.tags = start\n# Guide\n"),
+			(
+				"docs/guide.nml",
+				":import std.wiki\n:export wiki.tags = start\n# Guide\n",
+			),
 		],
 	);
 	let report = workspace.build();
@@ -2664,7 +2677,7 @@ fn graph_in_the_output() {
 	// A new link: the data follows.
 	workspace.write(
 		"docs/guide.nml",
-		":export wiki.tags = start\n# Guide\nHome: [[index#]].\n",
+		":import std.wiki\n:export wiki.tags = start\n# Guide\nHome: [[index#]].\n",
 	);
 	workspace.build();
 	let graph: serde_json::Value =
@@ -2689,7 +2702,10 @@ fn pages_of_tags_and_categories() {
 				"rust.nml",
 				":import std.wiki\n:export wiki.tags = systems, type theory\n:export wiki.category = languages/rust\n# Rust\n:wiki-tags\n",
 			),
-			("c.nml", ":export wiki.tags = systems\n# C\n"),
+			(
+				"c.nml",
+				":import std.wiki\n:export wiki.tags = systems\n# C\n",
+			),
 		],
 	);
 	let report = workspace.build();
@@ -2759,9 +2775,12 @@ fn menus_leave_out_hidden_pages() {
 			("nml.toml", ""),
 			(
 				"index.nml",
-				":import std.nav\n:export wiki.tags = x\n# Home\n:nav\n",
+				":import std.nav\n:import std.wiki\n:export wiki.tags = x\n# Home\n:nav\n",
 			),
-			("secret.nml", ":export nav.hidden = true\n# Secret\n"),
+			(
+				"secret.nml",
+				":import std.nav\n:export nav.hidden = true\n# Secret\n",
+			),
 		],
 	);
 	assert_diagnostics!(workspace.build().diagnostics, []);

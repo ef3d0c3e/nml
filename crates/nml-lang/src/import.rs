@@ -70,6 +70,11 @@ pub(crate) fn add(language: &mut Language) -> Result<(), RuleError> {
 			Some(alias) => (alias.token.content().to_string(), alias.token.clone()),
 			None => (path.rsplit('.').next().unwrap().to_string(), module.clone()),
 		};
+		// The same module under the same namespace again, as a page importing what its
+		// prelude does: nothing more to do.
+		if (lower.modules.iter()).any(|(name, module)| *name == namespace && module == path) {
+			return;
+		}
 		if let Some((_, first)) = lower.imports.iter().find(|(name, _)| *name == namespace) {
 			let kind = DiagnosticKind::DuplicateImport { namespace };
 			let diagnostic = Diagnostic::new(kind, DiagnosticMessage::new(token))
@@ -78,6 +83,9 @@ pub(crate) fn add(language: &mut Language) -> Result<(), RuleError> {
 			return;
 		}
 		lower.imports.push((namespace.clone(), token));
+		lower.modules.push((namespace.clone(), path.to_string()));
+		let declarations = crate::declarations(lower.language(), path, &source);
+		lower.declarations.extend(declarations);
 		lower.depend(Dependency::Import(path.into()));
 		let import = Import {
 			module: path.into(),

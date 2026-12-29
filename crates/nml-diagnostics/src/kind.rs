@@ -145,6 +145,14 @@ pub enum DiagnosticKind {
 	/// A timestamp's weekday is not its date's.
 	#[diag(id = 2038, message = "diagnostic-wrong-weekday", severity = warning)]
 	WrongWeekday { written: String, actual: String },
+	#[diag(id = 2039, message = "diagnostic-invalid-variable-kind")]
+	InvalidVariableKind { kind: String },
+	#[diag(id = 2040, message = "diagnostic-undeclared-variable", severity = warning)]
+	UndeclaredVariable { module: String, suggestion: String },
+	#[diag(id = 2041, message = "diagnostic-implicit-module-variable", severity = warning)]
+	ImplicitModuleVariable { name: String, module: String },
+	#[diag(id = 2042, message = "diagnostic-invalid-variable-value", severity = warning)]
+	InvalidVariableValue { name: String, kind: String },
 	#[diag(id = 2003, message = "diagnostic-invalid-reference")]
 	InvalidReference { target: String },
 	#[diag(id = 2004, message = "diagnostic-invalid-variable-name")]

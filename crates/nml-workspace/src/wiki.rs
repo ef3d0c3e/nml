@@ -13,14 +13,14 @@
 pub const GENERATED_DIR: &str = ".nml/wiki";
 
 /// The variable a page sets to be the page of a tag, instead of the one the build makes.
-pub const TAG_PAGE_VARIABLE: &str = "wiki.tag_page";
+pub const TAG_PAGE_VARIABLE: &str = "std.wiki.tag_page";
 /// The variable a page sets to be the page of a category.
-pub const CATEGORY_PAGE_VARIABLE: &str = "wiki.category_page";
+pub const CATEGORY_PAGE_VARIABLE: &str = "std.wiki.category_page";
 
 /// The variable that holds a page's tags.
-pub const TAGS_VARIABLE: &str = "wiki.tags";
+pub const TAGS_VARIABLE: &str = "std.wiki.tags";
 /// The variable that holds a page's categories.
-pub const CATEGORY_VARIABLE: &str = "wiki.category";
+pub const CATEGORY_VARIABLE: &str = "std.wiki.category";
 
 /// What a page is filed under.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -135,6 +135,8 @@ pub fn generated_pages(
 			TagKind::Tag => (&config.tags, TAG_PAGE_VARIABLE),
 			TagKind::Category => (&config.categories, CATEGORY_PAGE_VARIABLE),
 		};
+		// Under the namespace the page imports `std.wiki` as.
+		let variable = variable.strip_prefix("std.").unwrap_or(variable);
 		let slug = name.split('/').map(slug).collect::<Vec<_>>().join("/");
 		// Names that make the same slug: the later ones are numbered.
 		let mut path = format!("{directory}/{slug}");
@@ -147,21 +149,15 @@ pub fn generated_pages(
 			TagKind::Tag => "tag",
 			TagKind::Category => "category",
 		};
-		let mut content = format!(
+		// Like every page, it starts with the workspace's prelude, which has the site's
+		// layout.
+		let content = format!(
 			":: The page of the {what} `{name}`, made by the build. A page that exports\n\
-			:: `{variable} = {name}` replaces it.\n:import std.wiki\n"
+			:: `{variable} = {name}` replaces it.\n:import std.wiki\n\
+			:set nml.reference_key = {path}\n:set nml.output = {path}.html\n\
+			:export {variable} = {name}\n:export std.nav.hidden = true\n\
+			\n# {name}\n\n:wiki-pages\n"
 		);
-		for module in &config.imports {
-			content.push_str(&format!(":import {module}\n"));
-		}
-		content.push_str(&format!(
-			":set nml.reference_key = {path}\n:set nml.output = {path}.html\n\
-			:export {variable} = {name}\n:export nav.hidden = true\n"
-		));
-		if let Some(include) = &config.include {
-			content.push_str(&format!(":include {include}\n"));
-		}
-		content.push_str(&format!("\n# {name}\n\n:wiki-pages\n"));
 		pages.insert(format!("{path}.nml"), content);
 	}
 	pages
@@ -190,11 +186,7 @@ mod tests {
 
 	#[test]
 	fn pages_of_tags_and_categories() {
-		let config = crate::WikiConfig {
-			imports: vec!["docs.page".into()],
-			include: Some("/template/sidebar".into()),
-			..crate::WikiConfig::default()
-		};
+		let config = crate::WikiConfig::default();
 		let filed = [
 			(TagKind::Tag, "Type theory".to_string()),
 			(TagKind::Tag, "type-theory".to_string()),
@@ -216,11 +208,11 @@ mod tests {
 			pages["categories/languages/rust.nml"],
 			":: The page of the category `languages/rust`, made by the build. A page that exports\n\
 			:: `wiki.category_page = languages/rust` replaces it.\n\
-			:import std.wiki\n:import docs.page\n\
+			:import std.wiki\n\
 			:set nml.reference_key = categories/languages/rust\n\
 			:set nml.output = categories/languages/rust.html\n\
-			:export wiki.category_page = languages/rust\n:export nav.hidden = true\n\
-			:include /template/sidebar\n\n# languages/rust\n\n:wiki-pages\n"
+			:export wiki.category_page = languages/rust\n:export std.nav.hidden = true\n\
+			\n# languages/rust\n\n:wiki-pages\n"
 		);
 	}
 

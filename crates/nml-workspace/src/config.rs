@@ -44,6 +44,9 @@ pub struct Config {
 	/// from, or a directory with an `init.lua`, relative to the workspace root. Apps are
 	/// trusted: their Lua has files, programs and native modules, which pages' Lua has not.
 	pub apps: std::collections::BTreeMap<String, PathBuf>,
+	/// A file every page starts with, as `:include` takes it from the workspace root: its
+	/// prologue before the page's, and its content after the page's prologue.
+	pub prelude: Option<String>,
 }
 
 /// The `[wiki]` section: the pages the build makes for tags and categories.
@@ -55,11 +58,6 @@ pub struct WikiConfig {
 	pub tags: String,
 	/// Where categories' pages are written: `categories/<path>.html`.
 	pub categories: String,
-	/// Modules the pages import, besides `std.wiki`.
-	pub imports: Vec<String>,
-	/// A file the pages include before their heading, for the site's layout: a path as
-	/// `:include` takes it.
-	pub include: Option<String>,
 }
 
 impl Default for WikiConfig {
@@ -68,8 +66,6 @@ impl Default for WikiConfig {
 			generate: true,
 			tags: "tags".into(),
 			categories: "categories".into(),
-			imports: Vec::new(),
-			include: None,
 		}
 	}
 }
@@ -205,9 +201,6 @@ struct RawWiki {
 	generate: Option<bool>,
 	tags: Option<String>,
 	categories: Option<String>,
-	#[serde(default)]
-	imports: Vec<String>,
-	include: Option<String>,
 }
 
 /// The `[agenda]` section.
@@ -301,6 +294,7 @@ struct Raw {
 	wiki: RawWiki,
 	#[serde(default)]
 	apps: std::collections::BTreeMap<String, PathBuf>,
+	prelude: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -532,11 +526,10 @@ impl Config {
 					generate: raw.wiki.generate.unwrap_or(defaults.generate),
 					tags: directory(raw.wiki.tags, defaults.tags),
 					categories: directory(raw.wiki.categories, defaults.categories),
-					imports: raw.wiki.imports,
-					include: raw.wiki.include,
 				}
 			},
 			apps: raw.apps,
+			prelude: raw.prelude.filter(|prelude| !prelude.trim().is_empty()),
 		})
 	}
 

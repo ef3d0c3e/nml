@@ -3,6 +3,7 @@
 mod anchor;
 mod attributes;
 mod code;
+mod declare;
 mod footnote;
 mod heading;
 mod import;
@@ -26,6 +27,10 @@ mod variable;
 pub use code::Tangle;
 pub use code::listing_export;
 pub use code::next_listing;
+pub use declare::Declaration;
+pub use declare::VariableKind;
+pub use declare::declarations;
+pub use declare::local_key;
 pub use heading::heading_export;
 pub use import::module_doc;
 pub use language::AddRuleError;
@@ -97,6 +102,7 @@ impl Language {
 		reference::add(&mut language).expect("built-in rules are valid");
 		inline::add(&mut language).expect("built-in rules are valid");
 		variable::add(&mut language).expect("built-in rules are valid");
+		declare::add(&mut language).expect("built-in rules are valid");
 		import::add(&mut language).expect("built-in rules are valid");
 		include::add(&mut language).expect("built-in rules are valid");
 		language
@@ -122,8 +128,20 @@ pub(crate) mod tests {
 	/// Compiles `page.nml`, with other files of the workspace in memory, and the module
 	/// `std` at `modules/std`.
 	pub(crate) fn compile_with(text: &str, files: &[(&str, &str)]) -> Compiled {
+		compile_with_prelude(text, files, None)
+	}
+
+	/// [`compile_with`], every file starting with the file `prelude`.
+	pub(crate) fn compile_with_prelude(
+		text: &str,
+		files: &[(&str, &str)],
+		prelude: Option<&str>,
+	) -> Compiled {
 		let source = Source::new(Url::parse("file:///page.nml").unwrap(), text.into(), 0);
-		let mut resolver = MemoryResolver::default();
+		let mut resolver = MemoryResolver {
+			prelude: prelude.map(str::to_string),
+			..MemoryResolver::default()
+		};
 		resolver.files.insert("page.nml".into(), text.into());
 		for (path, content) in files {
 			resolver.files.insert(path.to_string(), content.to_string());

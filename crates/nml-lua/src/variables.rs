@@ -10,7 +10,7 @@ use crate::api;
 pub(crate) struct Variables(HashMap<String, String>);
 
 /// The value of a variable set with `:set` or `:export` before the script runs, or exported
-/// by an imported module (`namespace.name`), as written: its markup is not parsed. `nil` if
+/// by an imported module (`namespace.name`, or the module's full name), as written: its markup is not parsed. `nil` if
 /// it is not set. Only known while the document is parsed.
 #[api]
 fn variable(lua: &Lua, name: String) -> mlua::Result<Option<String>> {
@@ -22,11 +22,20 @@ fn variable(lua: &Lua, name: String) -> mlua::Result<Option<String>> {
 
 /// Copies the unit's variables into its Lua state.
 pub(crate) fn sync(lower: &Lower<'_, '_>, lua: &Lua) {
-	let variables = lower
-		.variables
-		.iter()
-		.map(|(name, variable)| (name.clone(), variable.value.content().to_string()))
-		.collect();
+	let mut variables = HashMap::new();
+	for (name, variable) in &lower.variables {
+		let value = variable.value.content().to_string();
+		// A module's variable is also known by its full name: `std.wiki.tags`.
+		if let Some((first, rest)) = name.split_once('.')
+			&& let Some((_, module)) = lower
+				.modules
+				.iter()
+				.find(|(namespace, _)| namespace == first)
+		{
+			variables.insert(format!("{module}.{rest}"), value.clone());
+		}
+		variables.insert(name.clone(), value);
+	}
 	lua.set_app_data(Variables(variables));
 }
 

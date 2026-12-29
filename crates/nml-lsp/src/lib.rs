@@ -902,6 +902,7 @@ impl Server {
 			.with_overlay(overlay)
 			.with_runs(config.runners.clone(), runs, false)
 			.with_task_states(config.agenda.clone())
+			.with_prelude(config)
 	}
 
 	/// Compiles an open document from its buffer, with the other open documents as an

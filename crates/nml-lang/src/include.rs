@@ -144,6 +144,48 @@ mod tests {
 	}
 
 	#[test]
+	fn preludes() {
+		use crate::tests::compile_with_prelude;
+		let files = [
+			(
+				"template/page.nml",
+				":import std.toc\n:set site = Docs\n\n:: The layout.\nBy %site%, for %title%.\n",
+			),
+			("modules/std/toc.nml", ":declare depth = number\n"),
+		];
+		// Its prologue first: the page sets variables its content uses, and imports what it
+		// imports again.
+		let compiled = compile_with_prelude(
+			":import std.toc\n:set title = Home\n:export toc.depth = 2\n\n# Home\n",
+			&files,
+			Some("/template/page"),
+		);
+		assert_diagnostics!(compiled.diagnostics, []);
+		let document = &compiled.unit.document;
+		assert_eq!(
+			show(document, document.root()),
+			r#"document[paragraph["By " "Docs" ", for " "Home" "."] h1["Home"]]"#
+		);
+		assert!(
+			compiled
+				.unit
+				.dependencies
+				.contains(&Dependency::Include("template/page.nml".into()))
+		);
+		// A page with only a prologue, and one with none.
+		let compiled = compile_with_prelude(":set title = A\n", &files, Some("/template/page"));
+		assert_diagnostics!(compiled.diagnostics, []);
+		let document = &compiled.unit.document;
+		assert_eq!(
+			show(document, document.root()),
+			r#"document[paragraph["By " "Docs" ", for " "A" "."]]"#
+		);
+		// Missing: an error at the start of the page.
+		let compiled = compile_with_prelude("# A\n", &files, Some("/nope"));
+		assert_diagnostics!(compiled.diagnostics, [3008 @ 0..0]);
+	}
+
+	#[test]
 	fn include_errors() {
 		let compiled = compile_with(":include nope\n", &[]);
 		assert_diagnostics!(compiled.diagnostics, [3008 @ 9..13]);

@@ -159,6 +159,10 @@ pub struct Compiled {
 	pub language: Option<Arc<Language>>,
 	/// The names the Lua of each imported module exports, by module file. For editors.
 	pub module_exports: BTreeMap<String, Vec<String>>,
+	/// The imported modules, by namespace: `("wiki", "std.wiki")`. For editors.
+	pub modules: Vec<(String, String)>,
+	/// The variables the imported modules declare. For editors.
+	pub declarations: Vec<crate::Declaration>,
 	/// The variables set while compiling, the built-in ones included, and those of the
 	/// imported modules (`namespace.name`). For editors.
 	pub variables: HashMap<String, Variable>,
@@ -192,6 +196,7 @@ pub fn compile_with(
 	body: impl FnOnce(&mut Lower<'_, '_>),
 ) -> Compiled {
 	let parsed = nml_grammar::parse(&language.rules, source.clone());
+	let prelude = resolver.prelude(path);
 	let mut lower = Lower {
 		base: language,
 		extended: None,
@@ -206,6 +211,8 @@ pub fn compile_with(
 		prologue: true,
 		files: vec![path.to_string()],
 		imports: Vec::new(),
+		modules: Vec::new(),
+		declarations: Vec::new(),
 		module_exports: BTreeMap::new(),
 		exported: Vec::new(),
 		tables: BTreeMap::new(),
@@ -216,6 +223,9 @@ pub fn compile_with(
 		tangles: Vec::new(),
 	};
 	let mut parse_diagnostics = parsed.diagnostics;
+	// The prelude's prologue comes before the page's; its content, after it.
+	let mut prelude =
+		prelude.and_then(|written| lower_prelude_prologue(&mut lower, &source, &written));
 	let mut nodes = parsed.nodes;
 	let mut tree = Vec::new();
 	let mut index = 0;
@@ -224,6 +234,9 @@ pub fn compile_with(
 		// the extended grammar.
 		if lower.prologue && !lower.is_prologue_node(&nodes[index]) {
 			lower.prologue = false;
+			if let Some(prelude) = prelude.take() {
+				lower_prelude_body(&mut lower, prelude);
+			}
 			if let Some(extended) = lower.extended.clone() {
 				let start = nodes[index].token().start();
 				let reparsed = nml_grammar::parse_from(extended.rules(), source.clone(), start);
@@ -243,6 +256,9 @@ pub fn compile_with(
 		index += len;
 	}
 	lower.prologue = false;
+	if let Some(prelude) = prelude.take() {
+		lower_prelude_body(&mut lower, prelude);
+	}
 	body(&mut lower);
 	// Finishers may add more finishers.
 	while !lower.finishers.is_empty() {
@@ -260,6 +276,8 @@ pub fn compile_with(
 		mut variables,
 		extended,
 		module_exports,
+		modules,
+		declarations,
 		runs,
 		tangles,
 		..
@@ -284,11 +302,75 @@ pub fn compile_with(
 		tree,
 		language: extended,
 		module_exports,
+		modules,
+		declarations,
 		variables: all_variables,
 		runs,
 		tangles,
 		diagnostics,
 	}
+}
+
+/// A prelude whose prologue is lowered: its workspace path and source, and where its
+/// content starts.
+struct Prelude {
+	path: String,
+	source: Arc<Source>,
+	body: usize,
+}
+
+/// Lowers the prologue of the prelude `written` of the unit whose source is `source`.
+fn lower_prelude_prologue(
+	lower: &mut Lower<'_, '_>,
+	source: &Arc<Source>,
+	written: &str,
+) -> Option<Prelude> {
+	let from = lower.files[0].clone();
+	let (path, prelude) = match lower.resolver.include(&from, written) {
+		Ok(found) => found,
+		Err(_) => {
+			// Where the page starts: the prelude is the configuration's.
+			let kind = DiagnosticKind::FileNotFound {
+				path: written.into(),
+			};
+			let token = Token::new(source.clone(), 0..0);
+			lower
+				.diagnostics
+				.push(Diagnostic::new(kind, DiagnosticMessage::new(token)));
+			return None;
+		}
+	};
+	lower.depend(Dependency::Include(path.clone()));
+	let parsed = nml_grammar::parse(lower.language().rules(), prelude.clone());
+	let count = (parsed.nodes.iter())
+		.take_while(|node| lower.is_prologue_node(node))
+		.count();
+	let body = parsed
+		.nodes
+		.get(count)
+		.map_or(prelude.content().len(), |node| node.token().start());
+	// Its content is parsed again once the prologue ends, with the grammar it makes.
+	lower.diagnostics.extend(
+		(parsed.diagnostics.into_iter())
+			.filter(|diagnostic| diagnostic.primary().location.start() < body),
+	);
+	lower.files.push(path.clone());
+	lower.nodes(&parsed.nodes[..count]);
+	lower.files.pop();
+	Some(Prelude {
+		path,
+		source: prelude,
+		body,
+	})
+}
+
+/// Lowers the content of the prelude, once the unit's prologue ends.
+fn lower_prelude_body(lower: &mut Lower<'_, '_>, prelude: Prelude) {
+	let parsed = nml_grammar::parse_from(lower.language().rules(), prelude.source, prelude.body);
+	lower.diagnostics.extend(parsed.diagnostics);
+	lower.files.push(prelude.path);
+	lower.nodes(&parsed.nodes);
+	lower.files.pop();
 }
 
 /// The state of lowering a parse tree into a unit, given to rule handlers.
@@ -314,6 +396,10 @@ pub struct Lower<'a, 'l> {
 	pub files: Vec<String>,
 	/// Namespaces of the imported modules, and where they are written.
 	pub imports: Vec<(String, Token)>,
+	/// The imported modules, by namespace: `("wiki", "std.wiki")`.
+	pub modules: Vec<(String, String)>,
+	/// The variables the imported modules declare.
+	pub declarations: Vec<crate::Declaration>,
 	/// The names the Lua of each imported module exports, by module file.
 	pub module_exports: BTreeMap<String, Vec<String>>,
 	/// Exported names and where they are written.
